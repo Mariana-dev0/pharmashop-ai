@@ -1,0 +1,33 @@
+# Lo que calcula el código. El agente usa los resultados; no los recalcula.
+
+ciclo_de_recompra:
+  compras_minimas: 3       # con menos compras de un producto no hay ciclo
+  # ciclo = mediana de (días entre una compra y la siguiente / unidades de la primera)
+  # próxima compra = última compra + ciclo × unidades de la última, redondeado al día
+
+ventana_de_contacto:
+  dias_antes: 2             # se contacta desde dos días antes de la próxima compra
+  dias_despues: 5           # hasta cinco días después; pasado eso, se asume que compró en otro lado
+  # cada par cliente × producto se contacta una sola vez por ciclo
+  # si un cliente tiene varios productos en ventana el mismo día, van en un solo contacto
+
+limite_de_contactos:
+  maximo: 3                # contactos proactivos por cliente
+  periodo_dias: 30          # en los 30 días anteriores, contando el historial de contactos.csv
+  # si el cliente llegó al límite, se reintenta al día siguiente mientras el producto siga en ventana
+
+complementos:
+  tickets_minimos: 5       # tickets en los que aparecen juntos, como mínimo
+  candidatos: 5            # los cinco de mayor confianza (tickets juntos / tickets del producto)
+  # solo productos de otra subcategoría
+
+busqueda_de_sustitutos:
+  tolerancia_contenido: 0.25  # contenido dentro del ±25 % del original
+  precio_maximo_sobre: 0.2   # hasta un 20 % más caro; más barato no tiene límite
+  # misma subcategoría y con stock; ordenados por diferencia de precio
+  # la búsqueda NO filtra necesidad, talle ni FPS: eso lo decide el agente (reglas_de_la_casa.md)
+
+descuento_maximo_por_segmento:    # extra de retención
+  oro: 15
+  plata: 10
+  bronce: 5
