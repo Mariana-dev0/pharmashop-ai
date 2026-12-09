@@ -3,9 +3,9 @@ from pathlib import Path
 import pandas as pd
 
 from src.contactos.calculo import (
-    cargar_compras,
-    cargar_parametros,
-    calcular_ciclos,
+    load_purchases,
+    load_parameters,
+    calculate_cycles,
 )
 from src.contactos.cronograma import generar_cronograma
 
@@ -14,20 +14,20 @@ BASE_DIR = Path(__file__).resolve().parent
 DATOS_DIR = BASE_DIR / "datos"
 
 # 1. Leer parámetros.
-parametros = cargar_parametros(
+parametros = load_parameters(
     BASE_DIR / "reglas" / "parametros.yaml"
 )
 
 # 2. Cargar tickets y líneas y unirlos.
-compras = cargar_compras(
+compras = load_purchases(
     DATOS_DIR / "tickets.csv",
     DATOS_DIR / "lineas.csv",
 )
 
 # 3. Calcular los ciclos de recompra.
-ciclos = calcular_ciclos(
+ciclos = calculate_cycles(
     compras,
-    compras_minimas=parametros["ciclo_de_recompra"]["compras_minimas"],
+    min_purchases=parametros["ciclo_de_recompra"]["compras_minimas"],
 )
 
 ciclos.to_csv(

@@ -1,12 +1,12 @@
 import pandas as pd
 import pytest
 
-from src.contactos.calculo import calcular_ciclos
+from src.contactos.calculo import calculate_cycles
 
 
 @pytest.fixture
-def compras_basicas():
-    """Compras de un cliente que permiten calcular un ciclo conocido."""
+def basic_purchases():
+    """Purchases from one customer that allow a known cycle to be calculated."""
     return pd.DataFrame({
         "cliente_id": ["C001", "C001", "C001"],
         "sku": ["S001", "S001", "S001"],
@@ -19,9 +19,9 @@ def compras_basicas():
     })
 
 
-def test_no_calcula_ciclo_con_menos_de_tres_compras():
-    """Un cliente-producto con solo dos compras no genera un ciclo."""
-    compras = pd.DataFrame({
+def test_does_not_calculate_cycle_with_fewer_than_three_purchases():
+    """A customer-product pair with only two purchases does not generate a cycle."""
+    purchases = pd.DataFrame({
         "cliente_id": ["C001", "C001"],
         "sku": ["S001", "S001"],
         "fecha": pd.to_datetime([
@@ -31,34 +31,34 @@ def test_no_calcula_ciclo_con_menos_de_tres_compras():
         "unidades": [2, 2],
     })
 
-    resultado = calcular_ciclos(compras, compras_minimas=3)
+    result = calculate_cycles(purchases, min_purchases=3)
 
-    assert resultado.empty
-
-
-def test_calcula_ciclo_con_tres_compras(compras_basicas):
-    """Verifica el cálculo del ciclo y la próxima fecha estimada."""
-    resultado = calcular_ciclos(compras_basicas, compras_minimas=3)
-
-    assert len(resultado) == 1
-
-    ciclo = resultado.iloc[0]
-
-    # Intervalo 1: 10 días / 2 unidades = 5 días por unidad.
-    # Intervalo 2: 20 días / 2 unidades = 10 días por unidad.
-    # Mediana: (5 + 10) / 2 = 7.5.
-    assert ciclo["ciclo_dias_por_unidad"] == pytest.approx(7.5)
-
-    # Última compra: 2026-01-31, con 4 unidades.
-    # 7.5 * 4 = 30 días.
-    assert ciclo["ultima_compra"] == pd.Timestamp("2026-01-31")
-    assert ciclo["ultimas_unidades"] == 4
-    assert ciclo["proxima_compra_estimada"] == pd.Timestamp("2026-03-02")
+    assert result.empty
 
 
-def test_redondea_mitad_de_dia_hacia_arriba():
-    """Un resultado de 1.5 días se redondea a 2 días."""
-    compras = pd.DataFrame({
+def test_calculates_cycle_with_three_purchases(basic_purchases):
+    """Checks the cycle calculation and the estimated next date."""
+    result = calculate_cycles(basic_purchases, min_purchases=3)
+
+    assert len(result) == 1
+
+    cycle = result.iloc[0]
+
+    # Interval 1: 10 days / 2 units = 5 days per unit.
+    # Interval 2: 20 days / 2 units = 10 days per unit.
+    # Median: (5 + 10) / 2 = 7.5.
+    assert cycle["ciclo_dias_por_unidad"] == pytest.approx(7.5)
+
+    # Last purchase: 2026-01-31, with 4 units.
+    # 7.5 * 4 = 30 days.
+    assert cycle["ultima_compra"] == pd.Timestamp("2026-01-31")
+    assert cycle["ultimas_unidades"] == 4
+    assert cycle["proxima_compra_estimada"] == pd.Timestamp("2026-03-02")
+
+
+def test_rounds_half_day_up():
+    """A result of 1.5 days is rounded up to 2 days."""
+    purchases = pd.DataFrame({
         "cliente_id": ["C001", "C001", "C001"],
         "sku": ["S001", "S001", "S001"],
         "fecha": pd.to_datetime([
@@ -69,20 +69,20 @@ def test_redondea_mitad_de_dia_hacia_arriba():
         "unidades": [2, 2, 3],
     })
 
-    resultado = calcular_ciclos(compras, compras_minimas=3)
+    result = calculate_cycles(purchases, min_purchases=3)
 
-    ciclo = resultado.iloc[0]
+    cycle = result.iloc[0]
 
-    # Ambos intervalos: 1 día / 2 unidades = 0.5.
-    # Ciclo: 0.5 días por unidad.
-    # Próxima fecha: 0.5 * 3 = 1.5 días, redondeados a 2.
-    assert ciclo["ciclo_dias_por_unidad"] == pytest.approx(0.5)
-    assert ciclo["proxima_compra_estimada"] == pd.Timestamp("2026-01-05")
+    # Both intervals: 1 day / 2 units = 0.5.
+    # Cycle: 0.5 days per unit.
+    # Next date: 0.5 * 3 = 1.5 days, rounded to 2.
+    assert cycle["ciclo_dias_por_unidad"] == pytest.approx(0.5)
+    assert cycle["proxima_compra_estimada"] == pd.Timestamp("2026-01-05")
 
 
-def test_calcula_cada_cliente_producto_por_separado():
-    """No mezcla las compras de distintos clientes o productos."""
-    compras = pd.DataFrame({
+def test_calculates_each_customer_product_separately():
+    """Does not mix purchases of different customers or products."""
+    purchases = pd.DataFrame({
         "cliente_id": [
             "C001", "C001", "C001",
             "C002", "C002", "C002",
@@ -98,27 +98,27 @@ def test_calcula_cada_cliente_producto_por_separado():
         "unidades": [1, 1, 1, 2, 2, 2],
     })
 
-    resultado = calcular_ciclos(compras, compras_minimas=3)
+    result = calculate_cycles(purchases, min_purchases=3)
 
-    assert len(resultado) == 2
-    assert set(resultado["cliente_id"]) == {"C001", "C002"}
+    assert len(result) == 2
+    assert set(result["cliente_id"]) == {"C001", "C002"}
 
-    ciclos = resultado.set_index("cliente_id")["ciclo_dias_por_unidad"]
+    cycles = result.set_index("cliente_id")["ciclo_dias_por_unidad"]
 
-    assert ciclos["C001"] == pytest.approx(10)
-    assert ciclos["C002"] == pytest.approx(10)
+    assert cycles["C001"] == pytest.approx(10)
+    assert cycles["C002"] == pytest.approx(10)
 
 
-def test_el_orden_de_entrada_no_cambia_el_resultado(compras_basicas):
-    """La función ordena las compras por fecha antes de calcular."""
-    ordenadas = calcular_ciclos(compras_basicas, compras_minimas=3)
+def test_input_order_does_not_change_result(basic_purchases):
+    """The function sorts the purchases by date before calculating."""
+    sorted_result = calculate_cycles(basic_purchases, min_purchases=3)
 
-    desordenadas = calcular_ciclos(
-        compras_basicas.sample(frac=1, random_state=42),
-        compras_minimas=3,
+    shuffled_result = calculate_cycles(
+        basic_purchases.sample(frac=1, random_state=42),
+        min_purchases=3,
     )
 
-    columnas = [
+    columns = [
         "cliente_id",
         "sku",
         "ciclo_dias_por_unidad",
@@ -128,36 +128,36 @@ def test_el_orden_de_entrada_no_cambia_el_resultado(compras_basicas):
     ]
 
     pd.testing.assert_frame_equal(
-        ordenadas[columnas].reset_index(drop=True),
-        desordenadas[columnas].reset_index(drop=True),
+        sorted_result[columns].reset_index(drop=True),
+        shuffled_result[columns].reset_index(drop=True),
     )
 
 
-def test_devuelve_resultado_vacio_si_no_hay_compras():
-    """Un DataFrame sin compras no debe provocar un error."""
-    compras = pd.DataFrame({
+def test_returns_empty_result_if_no_purchases():
+    """A DataFrame without purchases must not cause an error."""
+    purchases = pd.DataFrame({
         "cliente_id": pd.Series(dtype="str"),
         "sku": pd.Series(dtype="str"),
         "fecha": pd.Series(dtype="datetime64[ns]"),
         "unidades": pd.Series(dtype="int"),
     })
 
-    resultado = calcular_ciclos(compras, compras_minimas=3)
+    result = calculate_cycles(purchases, min_purchases=3)
 
-    assert resultado.empty
+    assert result.empty
 
-def test_resultado_vacio_conserva_las_columnas_esperadas():
-    """Un resultado vacío debe conservar el esquema de salida."""
-    compras = pd.DataFrame({
+def test_empty_result_keeps_expected_columns():
+    """An empty result must keep the output schema."""
+    purchases = pd.DataFrame({
         "cliente_id": pd.Series(dtype="str"),
         "sku": pd.Series(dtype="str"),
         "fecha": pd.Series(dtype="datetime64[ns]"),
         "unidades": pd.Series(dtype="int"),
     })
 
-    resultado = calcular_ciclos(compras, compras_minimas=3)
+    result = calculate_cycles(purchases, min_purchases=3)
 
-    columnas_esperadas = [
+    expected_columns = [
         "cliente_id",
         "sku",
         "cantidad_compras",
@@ -167,11 +167,11 @@ def test_resultado_vacio_conserva_las_columnas_esperadas():
         "proxima_compra_estimada",
     ]
 
-    assert resultado.empty
-    assert resultado.columns.tolist() == columnas_esperadas
+    assert result.empty
+    assert result.columns.tolist() == expected_columns
 
-def test_rechaza_unidades_iguales_a_cero():
-    compras = pd.DataFrame({
+def test_rejects_zero_units():
+    purchases = pd.DataFrame({
         "cliente_id": ["C001", "C001", "C001"],
         "sku": ["S001", "S001", "S001"],
         "fecha": pd.to_datetime([
@@ -183,11 +183,11 @@ def test_rechaza_unidades_iguales_a_cero():
     })
 
     with pytest.raises(ValueError, match="mayores que cero"):
-        calcular_ciclos(compras)
+        calculate_cycles(purchases)
 
 
-def test_rechaza_unidades_negativas():
-    compras = pd.DataFrame({
+def test_rejects_negative_units():
+    purchases = pd.DataFrame({
         "cliente_id": ["C001", "C001", "C001"],
         "sku": ["S001", "S001", "S001"],
         "fecha": pd.to_datetime([
@@ -199,11 +199,11 @@ def test_rechaza_unidades_negativas():
     })
 
     with pytest.raises(ValueError, match="mayores que cero"):
-        calcular_ciclos(compras)
+        calculate_cycles(purchases)
 
 
-def test_rechaza_unidades_no_numericas():
-    compras = pd.DataFrame({
+def test_rejects_non_numeric_units():
+    purchases = pd.DataFrame({
         "cliente_id": ["C001", "C001", "C001"],
         "sku": ["S001", "S001", "S001"],
         "fecha": pd.to_datetime([
@@ -215,11 +215,11 @@ def test_rechaza_unidades_no_numericas():
     })
 
     with pytest.raises(ValueError, match="no numéricos"):
-        calcular_ciclos(compras)
+        calculate_cycles(purchases)
 
 
-def test_rechaza_unidades_fraccionarias():
-    compras = pd.DataFrame({
+def test_rejects_fractional_units():
+    purchases = pd.DataFrame({
         "cliente_id": ["C001", "C001", "C001"],
         "sku": ["S001", "S001", "S001"],
         "fecha": pd.to_datetime([
@@ -231,11 +231,11 @@ def test_rechaza_unidades_fraccionarias():
     })
 
     with pytest.raises(ValueError, match="números enteros"):
-        calcular_ciclos(compras)
+        calculate_cycles(purchases)
 
 
-def test_rechaza_fechas_faltantes():
-    compras = pd.DataFrame({
+def test_rejects_missing_dates():
+    purchases = pd.DataFrame({
         "cliente_id": ["C001", "C001", "C001"],
         "sku": ["S001", "S001", "S001"],
         "fecha": [
@@ -247,11 +247,11 @@ def test_rechaza_fechas_faltantes():
     })
 
     with pytest.raises(ValueError, match="fechas vacías o inválidas"):
-        calcular_ciclos(compras)
+        calculate_cycles(purchases)
 
 
-def test_rechaza_identificadores_vacios():
-    compras = pd.DataFrame({
+def test_rejects_empty_identifiers():
+    purchases = pd.DataFrame({
         "cliente_id": ["C001", " ", "C001"],
         "sku": ["S001", "S001", "S001"],
         "fecha": pd.to_datetime([
@@ -263,34 +263,34 @@ def test_rechaza_identificadores_vacios():
     })
 
     with pytest.raises(ValueError, match="cliente_id.*valores vacíos"):
-        calcular_ciclos(compras)
+        calculate_cycles(purchases)
 
 
-def test_rechaza_filas_completamente_duplicadas():
-    compra = {
+def test_rejects_fully_duplicated_rows():
+    purchase = {
         "cliente_id": "C001",
         "sku": "S001",
         "fecha": pd.Timestamp("2026-01-01"),
         "unidades": 2,
     }
 
-    compras = pd.DataFrame([compra, compra, compra])
+    purchases = pd.DataFrame([purchase, purchase, purchase])
 
     with pytest.raises(ValueError, match="completamente duplicadas"):
-        calcular_ciclos(compras)
+        calculate_cycles(purchases)
 
 
-def test_rechaza_columnas_obligatorias_faltantes():
-    compras = pd.DataFrame({
+def test_rejects_missing_required_columns():
+    purchases = pd.DataFrame({
         "cliente_id": ["C001"],
         "sku": ["S001"],
         "unidades": [2],
     })
 
     with pytest.raises(ValueError, match="Faltan columnas obligatorias"):
-        calcular_ciclos(compras)
+        calculate_cycles(purchases)
 
 
-def test_rechaza_compras_minimas_invalidas(compras_basicas):
+def test_rejects_invalid_min_purchases(basic_purchases):
     with pytest.raises(ValueError, match="compras_minimas"):
-        calcular_ciclos(compras_basicas, compras_minimas=0)
+        calculate_cycles(basic_purchases, min_purchases=0)

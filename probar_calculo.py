@@ -1,8 +1,8 @@
-from src.contactos.calculo import cargar_parametros, cargar_compras, calcular_ciclos
+from src.contactos.calculo import load_parameters, load_purchases, calculate_cycles
 
-parametros = cargar_parametros("reglas/parametros.yaml")
+parametros = load_parameters("reglas/parametros.yaml")
 
-compras = cargar_compras(
+compras = load_purchases(
     "datos/muestra/tickets.csv",
     "datos/muestra/lineas.csv",
 )
@@ -10,9 +10,9 @@ compras = cargar_compras(
 print("Primeras compras después de unir los archivos:")
 print(compras.head(10))
 
-ciclos = calcular_ciclos(
+ciclos = calculate_cycles(
     compras,
-    compras_minimas=parametros["ciclo_de_recompra"]["compras_minimas"],
+    min_purchases=parametros["ciclo_de_recompra"]["compras_minimas"],
 )
 
 print("\nCiclos de recompra calculados:")

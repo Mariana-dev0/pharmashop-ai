@@ -5,151 +5,151 @@ import pandas as pd
 import yaml
 
 
-def cargar_parametros(ruta_yaml: str | Path) -> dict:
-    """Lee los parámetros de negocio desde un archivo YAML."""
-    with open(ruta_yaml, "r", encoding="utf-8") as archivo:
-        return yaml.safe_load(archivo)
+def load_parameters(yaml_path: str | Path) -> dict:
+    """Reads the business parameters from a YAML file."""
+    with open(yaml_path, "r", encoding="utf-8") as file:
+        return yaml.safe_load(file)
 
 
-def cargar_compras(
-    ruta_tickets: str | Path,
-    ruta_lineas: str | Path,
+def load_purchases(
+    tickets_path: str | Path,
+    lines_path: str | Path,
 ) -> pd.DataFrame:
-    """Une los tickets con sus líneas de productos."""
+    """Joins the tickets with their product lines."""
 
     tickets = pd.read_csv(
-        ruta_tickets,
+        tickets_path,
         encoding="utf-8-sig",
         parse_dates=["fecha"],
     )
 
-    lineas = pd.read_csv(
-        ruta_lineas,
+    lines = pd.read_csv(
+        lines_path,
         encoding="utf-8-sig",
     )
 
-    # Si un SKU aparece más de una vez en el mismo ticket,
-    # sumamos sus unidades para tratarlo como una compra.
-    lineas = (
-        lineas.groupby(["ticket_id", "sku"], as_index=False)
+    # If a SKU appears more than once on the same ticket,
+    # we add up its units so it is treated as a single purchase.
+    lines = (
+        lines.groupby(["ticket_id", "sku"], as_index=False)
         .agg(unidades=("unidades", "sum"))
     )
 
-    compras = tickets.merge(
-        lineas,
+    purchases = tickets.merge(
+        lines,
         on="ticket_id",
         how="inner",
         validate="one_to_many",
     )
 
-    return compras
+    return purchases
 
-def validar_compras(compras: pd.DataFrame) -> pd.DataFrame:
+def validate_purchases(purchases: pd.DataFrame) -> pd.DataFrame:
     """
-    Valida los datos de entrada antes de calcular ciclos.
+    Validates the input data before calculating cycles.
 
-    Devuelve una copia normalizada del DataFrame.
-    Lanza ValueError si encuentra datos inválidos.
+    Returns a normalized copy of the DataFrame.
+    Raises ValueError if it finds invalid data.
     """
-    columnas_requeridas = {
+    required_columns = {
         "cliente_id",
         "sku",
         "fecha",
         "unidades",
     }
 
-    faltantes = columnas_requeridas - set(compras.columns)
+    missing = required_columns - set(purchases.columns)
 
-    if faltantes:
+    if missing:
         raise ValueError(
-            f"Faltan columnas obligatorias: {sorted(faltantes)}"
+            f"Faltan columnas obligatorias: {sorted(missing)}"
         )
 
-    datos = compras.copy()
+    data = purchases.copy()
 
-    # Los identificadores no pueden estar vacíos.
-    for columna in ["cliente_id", "sku"]:
-        valores = datos[columna].astype("string").str.strip()
+    # Identifiers cannot be empty.
+    for column in ["cliente_id", "sku"]:
+        values = data[column].astype("string").str.strip()
 
-        if valores.isna().any() or valores.eq("").any():
+        if values.isna().any() or values.eq("").any():
             raise ValueError(
-                f"La columna '{columna}' contiene valores vacíos."
+                f"La columna '{column}' contiene valores vacíos."
             )
 
-        datos[columna] = valores
+        data[column] = values
 
-    # Normalizar las fechas y detectar valores inválidos.
-    datos["fecha"] = pd.to_datetime(
-        datos["fecha"],
+    # Normalize the dates and detect invalid values.
+    data["fecha"] = pd.to_datetime(
+        data["fecha"],
         errors="coerce",
     )
 
-    if datos["fecha"].isna().any():
+    if data["fecha"].isna().any():
         raise ValueError(
             "Hay compras con fechas vacías o inválidas."
         )
 
-    # Las unidades deben ser numéricas, enteras y positivas.
-    unidades = pd.to_numeric(
-        datos["unidades"],
+    # Units must be numeric, whole numbers, and positive.
+    units = pd.to_numeric(
+        data["unidades"],
         errors="coerce",
     )
 
-    if unidades.isna().any():
+    if units.isna().any():
         raise ValueError(
             "La columna 'unidades' contiene valores no numéricos."
         )
 
-    if (unidades <= 0).any():
+    if (units <= 0).any():
         raise ValueError(
             "Todas las compras deben tener unidades mayores que cero."
         )
 
-    if (unidades % 1 != 0).any():
+    if (units % 1 != 0).any():
         raise ValueError(
             "Las unidades de compra deben ser números enteros."
         )
 
-    datos["unidades"] = unidades.astype(int)
+    data["unidades"] = units.astype(int)
 
-    # Las filas completamente idénticas pueden indicar
-    # una duplicación accidental de los datos.
-    if datos.duplicated().any():
+    # Fully identical rows may indicate
+    # accidental duplication of the data.
+    if data.duplicated().any():
         raise ValueError(
             "Hay filas completamente duplicadas en las compras."
         )
 
-    return datos
+    return data
 
 
-def calcular_ciclos(
-    compras: pd.DataFrame,
-    compras_minimas: int = 3,
+def calculate_cycles(
+    purchases: pd.DataFrame,
+    min_purchases: int = 3,
 ) -> pd.DataFrame:
     """
-    Calcula el ciclo de recompra por cliente y SKU.
+    Calculates the repurchase cycle per customer and SKU.
 
-    El ciclo se calcula como la mediana de:
-        días entre compras / unidades de la compra anterior.
+    The cycle is calculated as the median of:
+        days between purchases / units of the previous purchase.
 
-    La próxima compra se estima como:
-        última compra + ciclo * unidades de la última compra.
+    The next purchase is estimated as:
+        last purchase + cycle * units of the last purchase.
 
-    Los días hasta la próxima compra se redondean al entero más cercano,
-    con los valores terminados en .5 redondeados hacia arriba.
+    The days until the next purchase are rounded to the nearest integer,
+    with values ending in .5 rounded up.
 
-    Devuelve siempre un DataFrame con las mismas columnas,
-    aunque no se encuentre ningún ciclo válido.
+    Always returns a DataFrame with the same columns,
+    even if no valid cycle is found.
     """
 
-    compras = validar_compras(compras)
+    purchases = validate_purchases(purchases)
 
-    if compras_minimas < 1:
+    if min_purchases < 1:
         raise ValueError(
             "compras_minimas debe ser mayor o igual a 1."
         )
 
-    columnas = [
+    columns = [
         "cliente_id",
         "sku",
         "cantidad_compras",
@@ -159,55 +159,52 @@ def calcular_ciclos(
         "proxima_compra_estimada",
     ]
 
-    resultados = []
+    results = []
 
-    for (cliente_id, sku), grupo in compras.groupby(
+    for (customer_id, sku), group in purchases.groupby(
         ["cliente_id", "sku"]
     ):
-        grupo = grupo.sort_values("fecha").copy()
+        group = group.sort_values("fecha").copy()
 
-        if len(grupo) < compras_minimas:
+        if len(group) < min_purchases:
             continue
 
-        grupo["dias_entre_compras"] = (
-            grupo["fecha"].diff().dt.days
+        group["dias_entre_compras"] = (
+            group["fecha"].diff().dt.days
         )
 
-        grupo["unidades_anteriores"] = (
-            grupo["unidades"].shift(1)
+        group["unidades_anteriores"] = (
+            group["unidades"].shift(1)
         )
 
-        grupo["dias_por_unidad"] = (
-            grupo["dias_entre_compras"]
-            / grupo["unidades_anteriores"]
+        group["dias_por_unidad"] = (
+            group["dias_entre_compras"]
+            / group["unidades_anteriores"]
         )
 
-        ciclo = grupo["dias_por_unidad"].dropna().median()
+        cycle = group["dias_por_unidad"].dropna().median()
 
-        ultima_compra = grupo.iloc[-1]
-        ultima_fecha = ultima_compra["fecha"]
-        ultimas_unidades = int(ultima_compra["unidades"])
+        last_purchase = group.iloc[-1]
+        last_date = last_purchase["fecha"]
+        last_units = int(last_purchase["unidades"])
 
-        dias_hasta_proxima_compra = math.floor(
-            ciclo * ultimas_unidades + 0.5
+        days_until_next_purchase = math.floor(
+            cycle * last_units + 0.5
         )
 
-        proxima_compra = (
-            ultima_fecha
-            + pd.Timedelta(days=dias_hasta_proxima_compra)
+        next_purchase = (
+            last_date
+            + pd.Timedelta(days=days_until_next_purchase)
         )
 
-        resultados.append({
-            "cliente_id": cliente_id,
+        results.append({
+            "cliente_id": customer_id,
             "sku": sku,
-            "cantidad_compras": len(grupo),
-            "ciclo_dias_por_unidad": ciclo,
-            "ultima_compra": ultima_fecha,
-            "ultimas_unidades": ultimas_unidades,
-            "proxima_compra_estimada": proxima_compra,
+            "cantidad_compras": len(group),
+            "ciclo_dias_por_unidad": cycle,
+            "ultima_compra": last_date,
+            "ultimas_unidades": last_units,
+            "proxima_compra_estimada": next_purchase,
         })
 
-    return pd.DataFrame(resultados, columns=columnas)
-
-
-
+    return pd.DataFrame(results, columns=columns)
