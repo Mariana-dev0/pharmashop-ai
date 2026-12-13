@@ -16,8 +16,8 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from src.contactos.candidatos import (
-    calcular_complementos,
-    buscar_sustitutos as calcular_sustitutos,
+    calculate_complements,
+    find_substitutes as calcular_sustitutos,
 )
 
 DATA_DIR = ROOT_DIR / "datos"
@@ -325,12 +325,12 @@ def buscar_complementos(cliente_id: str, sku_original: str) -> str:
             "error": "El producto original no existe en el catálogo."
         }, ensure_ascii=False)
 
-    candidatos = calcular_complementos(
-        compras=lineas,
-        catalogo=catalogo,
-        sku_original=sku_original,
-        tickets_minimos=parametros_complementos["tickets_minimos"],
-        max_candidatos=parametros_complementos["candidatos"],
+    candidatos = calculate_complements(
+        purchases=lineas,
+        catalog=catalogo,
+        original_sku=sku_original,
+        min_tickets=parametros_complementos["tickets_minimos"],
+        max_candidates=parametros_complementos["candidatos"],
     )
 
     if candidatos.empty:
@@ -407,13 +407,13 @@ def buscar_sustitutos(sku_original: str) -> dict:
 
     try:
         resultado = calcular_sustitutos(
-            sku_original=sku_original,
-            catalogo=catalogo,
+            original_sku=sku_original,
+            catalog=catalogo,
             stock=stock,
-            tolerancia_contenido=float(
+            content_tolerance=float(
                 parametros_sustitutos["tolerancia_contenido"]
             ),
-            precio_maximo_sobre=float(
+            max_price_over=float(
                 parametros_sustitutos["precio_maximo_sobre"]
             ),
         )
