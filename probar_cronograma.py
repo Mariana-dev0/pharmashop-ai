@@ -7,7 +7,7 @@ from src.contactos.calculo import (
     load_parameters,
     calculate_cycles,
 )
-from src.contactos.cronograma import generar_cronograma
+from src.contactos.cronograma import generate_schedule
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -58,17 +58,17 @@ contactos = pd.read_csv(
 ventana = parametros["ventana_de_contacto"]
 limites = parametros["limite_de_contactos"]
 
-cronograma = generar_cronograma(
-    ciclos=ciclos,
-    clientes=clientes,
-    catalogo=catalogo,
-    contactos=contactos,
-    fecha_inicio="2026-10-05",
-    fecha_fin="2026-10-16",
-    dias_antes=ventana["dias_antes"],
-    dias_despues=ventana["dias_despues"],
-    maximo_contactos=limites["maximo"],
-    periodo_dias=limites["periodo_dias"],
+cronograma = generate_schedule(
+    cycles=ciclos,
+    customers=clientes,
+    catalog=catalogo,
+    contacts=contactos,
+    start_date="2026-10-05",
+    end_date="2026-10-16",
+    days_before=ventana["dias_antes"],
+    days_after=ventana["dias_despues"],
+    max_contacts=limites["maximo"],
+    period_days=limites["periodo_dias"],
 )
 
 # 6. Guardar los resultados.
