@@ -47,101 +47,101 @@ st.title("🛍️ Personal Shopper")
 st.caption("Asistente personal de compras · Demo interactiva de farmacia")
 
 
-def cargar_conversaciones() -> list[dict]:
-    ruta = ROOT_DIR / "conversaciones" / "conversaciones.json"
-    if not ruta.exists():
+def load_conversations() -> list[dict]:
+    path = ROOT_DIR / "conversaciones" / "conversaciones.json"
+    if not path.exists():
         return []
-    with ruta.open(encoding="utf-8") as archivo:
-        datos = json.load(archivo)
-    if isinstance(datos, dict):
-        datos = datos.get("conversaciones", [])
-    if not isinstance(datos, list):
+    with path.open(encoding="utf-8") as file_handle:
+        data = json.load(file_handle)
+    if isinstance(data, dict):
+        data = data.get("conversaciones", [])
+    if not isinstance(data, list):
         return []
-    return [x for x in datos if isinstance(x, dict) and x.get("conversacion_id")]
+    return [row for row in data if isinstance(row, dict) and row.get("conversacion_id")]
 
 
-def leer_json_seguro(ruta: Path, valor_por_defecto):
+def read_json_safe(path: Path, default_value):
     try:
-        if not ruta.exists():
-            return valor_por_defecto
-        with ruta.open(encoding="utf-8") as archivo:
-            return json.load(archivo)
+        if not path.exists():
+            return default_value
+        with path.open(encoding="utf-8") as file_handle:
+            return json.load(file_handle)
     except (OSError, json.JSONDecodeError):
-        return valor_por_defecto
+        return default_value
 
 
-def cargar_memoria_cliente(cliente_id: str) -> dict:
-    memorias = leer_json_seguro(ROOT_DIR / "conversaciones" / "memoria_clientes.json", {})
-    if not isinstance(memorias, dict):
+def load_customer_memory(customer_id: str) -> dict:
+    memories = read_json_safe(ROOT_DIR / "conversaciones" / "memoria_clientes.json", {})
+    if not isinstance(memories, dict):
         return {}
-    memoria = memorias.get(str(cliente_id), {})
-    return memoria if isinstance(memoria, dict) else {}
+    memory = memories.get(str(customer_id), {})
+    return memory if isinstance(memory, dict) else {}
 
 
-def cargar_decisiones(cliente_id: str, conversacion_id: str) -> list[dict]:
-    decisiones = leer_json_seguro(ROOT_DIR / "conversaciones" / "decisiones.json", [])
-    if not isinstance(decisiones, list):
+def load_decisions(customer_id: str, conversation_id: str) -> list[dict]:
+    decisions = read_json_safe(ROOT_DIR / "conversaciones" / "decisiones.json", [])
+    if not isinstance(decisions, list):
         return []
     return [
-        decision for decision in decisiones
+        decision for decision in decisions
         if isinstance(decision, dict)
-        and str(decision.get("cliente_id", "")) == str(cliente_id)
-        and str(decision.get("conversacion_id", "")) == str(conversacion_id)
+        and str(decision.get("cliente_id", "")) == str(customer_id)
+        and str(decision.get("conversacion_id", "")) == str(conversation_id)
     ]
 
 
-def ejecutar_turno(mensaje: str | None, conversacion_id: str) -> tuple[str, str]:
-    salida = io.StringIO()
+def run_turn(message: str | None, conversation_id: str) -> tuple[str, str]:
+    output = io.StringIO()
     try:
-        with redirect_stdout(salida):
-            respuesta = anyio.run(agente.responder, mensaje, conversacion_id)
+        with redirect_stdout(output):
+            response = anyio.run(agente.responder, message, conversation_id)
         error = ""
     except Exception as exc:
-        respuesta = "No se pudo procesar el turno. Revisá el detalle de actividad."
+        response = "No se pudo procesar el turno. Revisá el detalle de actividad."
         error = f"{type(exc).__name__}: {exc}"
-    return str(respuesta), salida.getvalue() + (f"\\n[ERROR FRONTEND] {error}" if error else "")
+    return str(response), output.getvalue() + (f"\\n[ERROR FRONTEND] {error}" if error else "")
 
 
-async def consultar_carrito_async(cliente_id: str) -> str:
-    parametros = agente.crear_parametros_servidor()
-    async with Client(parametros) as cliente_mcp:
-        resultado = await cliente_mcp.call_tool("ver_carrito", {"cliente_id": cliente_id})
-        return agente.resultado_mcp_a_texto(resultado)
+async def look_up_cart_async(customer_id: str) -> str:
+    params = agente.crear_parametros_servidor()
+    async with Client(params) as mcp_client:
+        result = await mcp_client.call_tool("ver_carrito", {"cliente_id": customer_id})
+        return agente.resultado_mcp_a_texto(result)
 
 
-def consultar_carrito(cliente_id: str) -> dict | str:
+def look_up_cart(customer_id: str) -> dict | str:
     try:
-        texto = anyio.run(consultar_carrito_async, cliente_id)
+        text = anyio.run(look_up_cart_async, customer_id)
         try:
-            return json.loads(texto)
+            return json.loads(text)
         except json.JSONDecodeError:
-            return texto
+            return text
     except Exception as exc:
         return {"error": f"No se pudo consultar el carrito: {exc}"}
 
 
-def carrito_verificado_en_turno(conversacion_id: str):
-    """Devuelve el carrito que el agente ya consultó en el turno actual."""
-    sesion = agente.SESIONES.get(conversacion_id, {})
-    datos_lectura = sesion.get("datos_lectura", {})
-    return datos_lectura.get("carrito") if isinstance(datos_lectura, dict) else None
+def verified_cart_in_turn(conversation_id: str):
+    """Return the cart the agent already looked up in the current turn."""
+    session = agente.SESIONES.get(conversation_id, {})
+    read_data = session.get("datos_lectura", {})
+    return read_data.get("carrito") if isinstance(read_data, dict) else None
 
 
-def agregar_actividad(texto: str) -> None:
-    patrones = (
+def add_activity(text: str) -> None:
+    patterns = (
         "[PRINCIPAL]", "[AUXILIAR]", "[MCP TOOL CALL]", "[MCP TOOL RESULT]",
         "[API usage]", "[PROPUESTA PENDIENTE]", "[ERROR", "[ADVERTENCIA]",
     )
-    eventos = [
-        linea.strip() for linea in texto.splitlines()
-        if any(patron in linea for patron in patrones)
+    events = [
+        line.strip() for line in text.splitlines()
+        if any(pattern in line for pattern in patterns)
     ]
-    st.session_state.actividad.extend(eventos)
+    st.session_state.actividad.extend(events)
     st.session_state.actividad = st.session_state.actividad[-100:]
 
 
-def reiniciar_estado_visual(conversacion_id: str) -> None:
-    st.session_state.conversacion_id = conversacion_id
+def reset_visual_state(conversation_id: str) -> None:
+    st.session_state.conversacion_id = conversation_id
     st.session_state.conversacion_activa = False
     st.session_state.historial = []
     st.session_state.actividad = []
@@ -150,69 +150,69 @@ def reiniciar_estado_visual(conversacion_id: str) -> None:
     st.session_state.pop("carrito_actual", None)
 
 
-for clave, valor in {
+for key, value in {
     "conversacion_id": None, "conversacion_activa": False,
     "historial": [], "actividad": [], "cliente_id": None,
     "contexto_contacto": {}, "carrito_actual": None,
 }.items():
-    if clave not in st.session_state:
-        st.session_state[clave] = valor
+    if key not in st.session_state:
+        st.session_state[key] = value
 
 
 with st.sidebar:
     st.header("Conversación")
-    conversaciones = cargar_conversaciones()
+    conversations = load_conversations()
 
-    if conversaciones:
-        opciones = {}
-        for fila in conversaciones:
-            cid = str(fila.get("conversacion_id", "")).strip()
-            cliente = str(fila.get("cliente_id", "Cliente sin identificar"))
-            fecha = str(fila.get("fecha", ""))
-            opciones[f"{cid} · {cliente} · {fecha}"] = fila
-        etiqueta = st.selectbox("Seleccioná un contacto programado", list(opciones.keys()))
-        fila_seleccionada = opciones[etiqueta]
-        conversacion_seleccionada = str(fila_seleccionada["conversacion_id"]).strip()
+    if conversations:
+        options = {}
+        for row in conversations:
+            conv_id = str(row.get("conversacion_id", "")).strip()
+            customer = str(row.get("cliente_id", "Cliente sin identificar"))
+            date = str(row.get("fecha", ""))
+            options[f"{conv_id} · {customer} · {date}"] = row
+        label = st.selectbox("Seleccioná un contacto programado", list(options.keys()))
+        selected_row = options[label]
+        selected_conversation = str(selected_row["conversacion_id"]).strip()
     else:
         st.warning("No se encontró conversaciones/conversaciones.json o no contiene registros válidos.")
-        fila_seleccionada = {}
-        conversacion_seleccionada = st.text_input("ID de conversación", placeholder="Ej.: V09").strip()
+        selected_row = {}
+        selected_conversation = st.text_input("ID de conversación", placeholder="Ej.: V09").strip()
 
-    if conversacion_seleccionada and conversacion_seleccionada != st.session_state.conversacion_id:
-        reiniciar_estado_visual(conversacion_seleccionada)
+    if selected_conversation and selected_conversation != st.session_state.conversacion_id:
+        reset_visual_state(selected_conversation)
 
-    if fila_seleccionada:
-        st.write(f"**Cliente:** {fila_seleccionada.get('cliente_id', '—')}")
-        st.write(f"**Fecha:** {fila_seleccionada.get('fecha', '—')}")
+    if selected_row:
+        st.write(f"**Cliente:** {selected_row.get('cliente_id', '—')}")
+        st.write(f"**Fecha:** {selected_row.get('fecha', '—')}")
 
-    iniciar = st.button(
+    start_pressed = st.button(
         "▶ Iniciar contacto", use_container_width=True,
-        disabled=(not conversacion_seleccionada or st.session_state.conversacion_activa),
+        disabled=(not selected_conversation or st.session_state.conversacion_activa),
     )
-    finalizar = st.button(
+    finish_pressed = st.button(
         "■ Finalizar conversación", use_container_width=True,
         disabled=not st.session_state.conversacion_activa,
     )
 
-    if finalizar:
+    if finish_pressed:
         st.session_state.conversacion_activa = False
         st.info("Conversación finalizada. El historial queda visible en pantalla.")
 
-    if iniciar:
-        if conversacion_seleccionada in agente.SESIONES:
+    if start_pressed:
+        if selected_conversation in agente.SESIONES:
             st.error("Esta conversación ya fue iniciada en este proceso. Elegí otra o reiniciá Streamlit para repetirla.")
         else:
             with st.spinner("El Personal Shopper está iniciando el contacto..."):
-                respuesta, salida = ejecutar_turno(None, conversacion_seleccionada)
-            agregar_actividad(salida)
-            st.session_state.historial.append({"role": "assistant", "content": respuesta})
+                response, output = run_turn(None, selected_conversation)
+            add_activity(output)
+            st.session_state.historial.append({"role": "assistant", "content": response})
             st.session_state.conversacion_activa = True
-            sesion = agente.SESIONES.get(conversacion_seleccionada, {})
-            contexto = sesion.get("contexto", {})
-            st.session_state.contexto_contacto = contexto
-            st.session_state.cliente_id = contexto.get("cliente_id")
-            st.session_state.carrito_actual = carrito_verificado_en_turno(
-                conversacion_seleccionada
+            session = agente.SESIONES.get(selected_conversation, {})
+            context = session.get("contexto", {})
+            st.session_state.contexto_contacto = context
+            st.session_state.cliente_id = context.get("cliente_id")
+            st.session_state.carrito_actual = verified_cart_in_turn(
+                selected_conversation
             )
 
     st.divider()
@@ -222,14 +222,14 @@ with st.sidebar:
 col_chat, col_info = st.columns([2.05, 1], gap="large")
 
 with col_chat:
-    estado = "Activa" if st.session_state.conversacion_activa else "Finalizada" if st.session_state.historial else "Sin iniciar"
-    estado_clase = "status-pill" if st.session_state.conversacion_activa else "status-pill status-off"
-    cliente_header = st.session_state.cliente_id or "Cliente pendiente"
+    status = "Activa" if st.session_state.conversacion_activa else "Finalizada" if st.session_state.historial else "Sin iniciar"
+    status_class = "status-pill" if st.session_state.conversacion_activa else "status-pill status-off"
+    customer_header = st.session_state.cliente_id or "Cliente pendiente"
     st.markdown(
         f"<div style='display:flex;justify-content:space-between;align-items:center;gap:1rem;'>"
         f"<div><h3 style='margin:0;'>💬 Conversación con el cliente</h3>"
-        f"<div class='section-note'>{html.escape(str(cliente_header))} · {html.escape(str(st.session_state.conversacion_id or 'Sin conversación'))}</div></div>"
-        f"<span class='{estado_clase}'>{estado}</span></div>",
+        f"<div class='section-note'>{html.escape(str(customer_header))} · {html.escape(str(st.session_state.conversacion_id or 'Sin conversación'))}</div></div>"
+        f"<span class='{status_class}'>{status}</span></div>",
         unsafe_allow_html=True,
     )
     st.divider()
@@ -237,24 +237,24 @@ with col_chat:
     if not st.session_state.historial:
         st.info("Seleccioná un contacto en el panel izquierdo y presioná **Iniciar contacto**. Después podrás responder como si fueras el cliente.")
 
-    for mensaje in st.session_state.historial:
-        es_cliente = mensaje["role"] == "user"
+    for message in st.session_state.historial:
+        is_customer = message["role"] == "user"
         with st.chat_message(
-            mensaje["role"],
-            avatar="👤" if es_cliente else "💊",
+            message["role"],
+            avatar="👤" if is_customer else "💊",
         ):
-            st.markdown(mensaje["content"])
+            st.markdown(message["content"])
 
     if st.session_state.conversacion_activa:
-        mensaje_cliente = st.chat_input("Escribí acá la respuesta del cliente…", key="entrada_cliente")
-        if mensaje_cliente and mensaje_cliente.strip():
-            mensaje_limpio = mensaje_cliente.strip()
-            st.session_state.historial.append({"role": "user", "content": mensaje_limpio})
+        customer_message = st.chat_input("Escribí acá la respuesta del cliente…", key="entrada_cliente")
+        if customer_message and customer_message.strip():
+            clean_message = customer_message.strip()
+            st.session_state.historial.append({"role": "user", "content": clean_message})
             with st.spinner("💊 El asistente está escribiendo..."):
-                respuesta, salida = ejecutar_turno(mensaje_limpio, st.session_state.conversacion_id)
-            agregar_actividad(salida)
-            st.session_state.historial.append({"role": "assistant", "content": respuesta})
-            st.session_state.carrito_actual = carrito_verificado_en_turno(
+                response, output = run_turn(clean_message, st.session_state.conversacion_id)
+            add_activity(output)
+            st.session_state.historial.append({"role": "assistant", "content": response})
+            st.session_state.carrito_actual = verified_cart_in_turn(
                 st.session_state.conversacion_id
             )
             st.rerun()
@@ -263,52 +263,52 @@ with col_chat:
 
 
 with col_info:
-    cliente_id = st.session_state.cliente_id
-    contexto = st.session_state.contexto_contacto or {}
-    conversacion_id = st.session_state.conversacion_id
+    customer_id = st.session_state.cliente_id
+    context = st.session_state.contexto_contacto or {}
+    conversation_id = st.session_state.conversacion_id
 
     st.markdown("### 📌 Resumen del contacto")
-    if cliente_id:
+    if customer_id:
         m1, m2 = st.columns(2)
-        m1.metric("Cliente", cliente_id)
-        m2.metric("Productos", len(contexto.get("productos", []) or []))
-        st.caption(f"Fecha: {contexto.get('fecha', '—')} · Motivo: {contexto.get('motivo', '—')}")
+        m1.metric("Cliente", customer_id)
+        m2.metric("Productos", len(context.get("productos", []) or []))
+        st.caption(f"Fecha: {context.get('fecha', '—')} · Motivo: {context.get('motivo', '—')}")
         with st.expander("Ver productos del contacto", expanded=False):
-            st.json(contexto.get("productos", []) or [])
+            st.json(context.get("productos", []) or [])
     else:
         st.caption("Los datos del cliente aparecerán al iniciar el contacto.")
 
-    tab_actividad, tab_memoria, tab_decisiones, tab_carrito = st.tabs([
+    tab_activity, tab_memory, tab_decisions, tab_cart = st.tabs([
         "🧭 Actividad", "🧠 Memoria", "📋 Decisiones", "🛒 Carrito"
     ])
 
-    with tab_actividad:
+    with tab_activity:
         st.markdown("**Trazabilidad de la conversación**")
         if st.session_state.actividad:
             with st.container(height=430):
-                for indice, evento in enumerate(st.session_state.actividad):
-                    st.code(evento, language="text")
+                for index, event in enumerate(st.session_state.actividad):
+                    st.code(event, language="text")
         else:
             st.caption("Las acciones del principal, auxiliar y herramientas MCP aparecerán aquí.")
 
-    with tab_memoria:
+    with tab_memory:
         st.markdown("**Información persistente del cliente**")
-        if cliente_id:
-            memoria = cargar_memoria_cliente(cliente_id)
-            preferencias = memoria.get("preferencias", []) or []
-            restricciones = memoria.get("restricciones", []) or []
-            no_contactar = bool(memoria.get("no_contactar", False))
-            st.metric("No contactar", "Sí" if no_contactar else "No")
+        if customer_id:
+            memory = load_customer_memory(customer_id)
+            preferences = memory.get("preferencias", []) or []
+            restrictions = memory.get("restricciones", []) or []
+            do_not_contact = bool(memory.get("no_contactar", False))
+            st.metric("No contactar", "Sí" if do_not_contact else "No")
             st.markdown("**Preferencias**")
-            if preferencias:
-                for valor in preferencias:
-                    st.markdown(f"- {html.escape(str(valor))}")
+            if preferences:
+                for value in preferences:
+                    st.markdown(f"- {html.escape(str(value))}")
             else:
                 st.caption("No hay preferencias guardadas.")
             st.markdown("**Restricciones**")
-            if restricciones:
-                for valor in restricciones:
-                    st.markdown(f"- {html.escape(str(valor))}")
+            if restrictions:
+                for value in restrictions:
+                    st.markdown(f"- {html.escape(str(value))}")
             else:
                 st.caption("No hay restricciones guardadas.")
             if st.button("↻ Actualizar memoria", key="actualizar_memoria", use_container_width=True):
@@ -316,14 +316,14 @@ with col_info:
         else:
             st.caption("La memoria se mostrará al iniciar una conversación.")
 
-    with tab_decisiones:
+    with tab_decisions:
         st.markdown("**Decisiones registradas por el agente**")
-        if cliente_id and conversacion_id:
-            decisiones = cargar_decisiones(cliente_id, conversacion_id)
-            if decisiones:
-                for numero, decision in enumerate(reversed(decisiones), start=1):
-                    titulo = f"{decision.get('tipo_decision', 'Decisión').replace('_', ' ').title()} · {decision.get('resultado', 'Sin resultado').replace('_', ' ')}"
-                    with st.expander(titulo, expanded=(numero == 1)):
+        if customer_id and conversation_id:
+            decisions = load_decisions(customer_id, conversation_id)
+            if decisions:
+                for number, decision in enumerate(reversed(decisions), start=1):
+                    title = f"{decision.get('tipo_decision', 'Decisión').replace('_', ' ').title()} · {decision.get('resultado', 'Sin resultado').replace('_', ' ')}"
+                    with st.expander(title, expanded=(number == 1)):
                         st.caption(f"Fecha: {decision.get('fecha_hora', '—')}")
                         if decision.get("sku_original"):
                             st.write(f"**SKU original:** {decision['sku_original']}")
@@ -344,21 +344,21 @@ with col_info:
         if st.button("↻ Actualizar decisiones", key="actualizar_decisiones", use_container_width=True):
             st.rerun()
 
-    with tab_carrito:
+    with tab_cart:
         st.markdown("**Carrito del cliente**")
-        if cliente_id:
+        if customer_id:
             if st.button("↻ Consultar / actualizar carrito", key="actualizar_carrito", use_container_width=True):
-                st.session_state.carrito_actual = consultar_carrito(cliente_id)
-            carrito = st.session_state.get("carrito_actual")
-            if carrito is None:
+                st.session_state.carrito_actual = look_up_cart(customer_id)
+            cart = st.session_state.get("carrito_actual")
+            if cart is None:
                 st.caption(
                     "El agente todavía no consultó el carrito en este turno. "
                     "Podés hacerlo manualmente con el botón."
                 )
-            elif isinstance(carrito, dict) and carrito.get("error"):
-                st.error(carrito["error"])
+            elif isinstance(cart, dict) and cart.get("error"):
+                st.error(cart["error"])
             else:
-                st.json(carrito)
+                st.json(cart)
         else:
             st.caption("El carrito se mostrará después de iniciar una conversación.")
 
