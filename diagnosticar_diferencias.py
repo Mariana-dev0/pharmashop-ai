@@ -1,14 +1,14 @@
 import pandas as pd
 
 
-FECHA = pd.Timestamp("2026-10-05")
-PERIODO_DIAS = 30
-MAXIMO_CONTACTOS = 3
+DATE = pd.Timestamp("2026-10-05")
+PERIOD_DAYS = 30
+MAX_CONTACTS = 3
 
 
-def normalizar_si_no(serie):
+def normalize_yes_no(series):
     return (
-        serie.fillna("")
+        series.fillna("")
         .astype(str)
         .str.strip()
         .str.lower()
@@ -18,150 +18,150 @@ def normalizar_si_no(serie):
     )
 
 
-# Cargar datos.
-ciclos = pd.read_csv(
+# Load data.
+cycles = pd.read_csv(
     "datos/output/ciclos_recompra.csv",
     dtype={"cliente_id": str, "sku": str},
     parse_dates=["ultima_compra", "proxima_compra_estimada"],
 )
 
-clientes = pd.read_csv(
+customers = pd.read_csv(
     "datos/clientes.csv",
     dtype={"cliente_id": str},
     encoding="utf-8-sig",
 )
 
-catalogo = pd.read_csv(
+catalog = pd.read_csv(
     "datos/catalogo.csv",
     dtype={"sku": str},
     encoding="utf-8-sig",
 )
 
-contactos = pd.read_csv(
+contacts = pd.read_csv(
     "datos/contactos.csv",
     dtype={"cliente_id": str},
     parse_dates=["fecha"],
     encoding="utf-8-sig",
 )
 
-cronograma = pd.read_csv(
+schedule = pd.read_csv(
     "datos/output/cronograma_contactos.csv",
     dtype={"cliente_id": str, "skus": str},
     parse_dates=["fecha"],
 )
 
-# Identificar todos los productos cuya ventana incluye el 5 de octubre.
-ciclos["inicio_ventana"] = (
-    ciclos["proxima_compra_estimada"] - pd.Timedelta(days=2)
+# Identify all products whose window includes October 5.
+cycles["inicio_ventana"] = (
+    cycles["proxima_compra_estimada"] - pd.Timedelta(days=2)
 )
-ciclos["fin_ventana"] = (
-    ciclos["proxima_compra_estimada"] + pd.Timedelta(days=5)
+cycles["fin_ventana"] = (
+    cycles["proxima_compra_estimada"] + pd.Timedelta(days=5)
 )
 
-candidatos = ciclos[
-    (ciclos["inicio_ventana"] <= FECHA)
-    & (ciclos["fin_ventana"] >= FECHA)
+candidates = cycles[
+    (cycles["inicio_ventana"] <= DATE)
+    & (cycles["fin_ventana"] >= DATE)
 ].copy()
 
-print("Candidatos iniciales:", len(candidatos))
+print("Candidatos iniciales:", len(candidates))
 
-# 1. Consentimiento.
-clientes["acepta_normalizado"] = normalizar_si_no(
-    clientes["acepta_contacto"]
+# 1. Consent.
+customers["acepta_normalizado"] = normalize_yes_no(
+    customers["acepta_contacto"]
 )
 
-candidatos = candidatos.merge(
-    clientes[["cliente_id", "acepta_normalizado"]],
+candidates = candidates.merge(
+    customers[["cliente_id", "acepta_normalizado"]],
     on="cliente_id",
     how="left",
     validate="many_to_one",
 )
 
-sin_permiso = candidatos[
-    ~candidatos["acepta_normalizado"].isin(["si"])
+without_consent = candidates[
+    ~candidates["acepta_normalizado"].isin(["si"])
 ]
 
-candidatos_permitidos = candidatos[
-    candidatos["acepta_normalizado"].isin(["si"])
+permitted_candidates = candidates[
+    candidates["acepta_normalizado"].isin(["si"])
 ].copy()
 
-print("Excluidos por falta de consentimiento:", len(sin_permiso))
-print("Después de consentimiento:", len(candidatos_permitidos))
+print("Excluidos por falta de consentimiento:", len(without_consent))
+print("Después de consentimiento:", len(permitted_candidates))
 
-# 2. Medicamentos bajo receta.
-catalogo["receta_normalizada"] = normalizar_si_no(
-    catalogo["bajo_receta"]
+# 2. Prescription medicines.
+catalog["receta_normalizada"] = normalize_yes_no(
+    catalog["bajo_receta"]
 )
 
-candidatos_permitidos = candidatos_permitidos.merge(
-    catalogo[["sku", "receta_normalizada"]],
+permitted_candidates = permitted_candidates.merge(
+    catalog[["sku", "receta_normalizada"]],
     on="sku",
     how="left",
     validate="many_to_one",
 )
 
-bajo_receta = candidatos_permitidos[
-    candidatos_permitidos["receta_normalizada"].isin(["si"])
+requires_prescription = permitted_candidates[
+    permitted_candidates["receta_normalizada"].isin(["si"])
 ]
 
-candidatos_sin_receta = candidatos_permitidos[
-    ~candidatos_permitidos["receta_normalizada"].isin(["si"])
+candidates_without_prescription = permitted_candidates[
+    ~permitted_candidates["receta_normalizada"].isin(["si"])
 ].copy()
 
-print("Excluidos por requerir receta:", len(bajo_receta))
-print("Después de filtrar receta:", len(candidatos_sin_receta))
+print("Excluidos por requerir receta:", len(requires_prescription))
+print("Después de filtrar receta:", len(candidates_without_prescription))
 
-# 3. Contactos históricos durante los 30 días anteriores.
-contactos["fecha"] = contactos["fecha"].dt.normalize()
-contactos_previos = contactos[
-    (contactos["fecha"] >= FECHA - pd.Timedelta(days=PERIODO_DIAS))
-    & (contactos["fecha"] < FECHA)
+# 3. Historical contacts during the 30 days before.
+contacts["fecha"] = contacts["fecha"].dt.normalize()
+prior_contacts = contacts[
+    (contacts["fecha"] >= DATE - pd.Timedelta(days=PERIOD_DAYS))
+    & (contacts["fecha"] < DATE)
 ]
 
-conteo_contactos = contactos_previos.groupby("cliente_id").size()
+contact_counts = prior_contacts.groupby("cliente_id").size()
 
-clientes_al_limite = set(
-    conteo_contactos[
-        conteo_contactos >= MAXIMO_CONTACTOS
+customers_at_limit = set(
+    contact_counts[
+        contact_counts >= MAX_CONTACTS
     ].index
 )
 
-clientes_bloqueados = candidatos_sin_receta[
-    candidatos_sin_receta["cliente_id"].isin(clientes_al_limite)
+blocked_candidates = candidates_without_prescription[
+    candidates_without_prescription["cliente_id"].isin(customers_at_limit)
 ]
 
 print(
     "Productos de clientes que ya alcanzaron el límite:",
-    len(clientes_bloqueados),
+    len(blocked_candidates),
 )
 
-# 4. Productos realmente programados el 5 de octubre.
-programados_hoy = cronograma[cronograma["fecha"] == FECHA]
+# 4. Products actually scheduled on October 5.
+scheduled_today = schedule[schedule["fecha"] == DATE]
 
-pares_programados = set()
+scheduled_pairs = set()
 
-for _, fila in programados_hoy.iterrows():
-    for sku in fila["skus"].split(";"):
-        pares_programados.add((fila["cliente_id"], sku))
+for _, row in scheduled_today.iterrows():
+    for sku in row["skus"].split(";"):
+        scheduled_pairs.add((row["cliente_id"], sku))
 
-print("Contactos programados:", len(programados_hoy))
+print("Contactos programados:", len(scheduled_today))
 print(
     "Productos programados:",
-    sum(len(fila["skus"].split(";")) for _, fila in programados_hoy.iterrows()),
+    sum(len(row["skus"].split(";")) for _, row in scheduled_today.iterrows()),
 )
 
-# 5. Revisar qué productos elegibles no aparecen en el cronograma.
-no_programados = candidatos_sin_receta[
-    ~candidatos_sin_receta.apply(
-        lambda fila: (fila["cliente_id"], fila["sku"]) in pares_programados,
+# 5. Check which eligible products do not appear in the schedule.
+not_scheduled = candidates_without_prescription[
+    ~candidates_without_prescription.apply(
+        lambda row: (row["cliente_id"], row["sku"]) in scheduled_pairs,
         axis=1,
     )
 ]
 
-print("\nProductos elegibles que no fueron programados:", len(no_programados))
+print("\nProductos elegibles que no fueron programados:", len(not_scheduled))
 
 print(
-    no_programados[
+    not_scheduled[
         [
             "cliente_id",
             "sku",
@@ -174,8 +174,8 @@ print(
 
 print("\nClientes no programados con más contactos históricos:")
 print(
-    conteo_contactos.reindex(
-        no_programados["cliente_id"].unique()
+    contact_counts.reindex(
+        not_scheduled["cliente_id"].unique()
     )
     .dropna()
     .sort_values(ascending=False)

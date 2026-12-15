@@ -6,47 +6,47 @@ from mcp import Client, StdioServerParameters
 
 ROOT_DIR = Path(__file__).resolve().parent
 
-parametros_servidor = StdioServerParameters(
+server_parameters = StdioServerParameters(
     command=str(ROOT_DIR / ".venv" / "bin" / "python"),
     args=["-m", "src.mcp_server.server"],
 )
 
 
 async def main():
-    async with Client(parametros_servidor) as cliente:
-        # 1. Descubrir las herramientas disponibles.
-        resultado = await cliente.list_tools()
+    async with Client(server_parameters) as client:
+        # 1. Discover the available tools.
+        result = await client.list_tools()
 
         print("Herramientas disponibles:")
-        for herramienta in resultado.tools:
-            print(f"- {herramienta.name}: {herramienta.description}")
+        for tool in result.tools:
+            print(f"- {tool.name}: {tool.description}")
 
-        # 2. Invocar una herramienta del servidor. Probar obtener_cliente.
-        resultado_cliente = await cliente.call_tool(
+        # 2. Call a server tool. Testing obtener_cliente.
+        customer_result = await client.call_tool(
             "obtener_cliente",
             {"cliente_id": "C9001"},
         )
 
         print("\nResultado de obtener_cliente:")
-        print(resultado_cliente)
+        print(customer_result)
 
-        # 3. Probar buscar_complementos.
-        resultado_complementos = await cliente.call_tool(
+        # 3. Testing buscar_complementos.
+        complements_result = await client.call_tool(
             "buscar_complementos",
             {"cliente_id": "C9001","sku_original": "S1001"},
         )
 
         print("\nResultado de buscar_complementos:")
-        print(resultado_complementos)
+        print(complements_result)
 
-        # 4. Probar buscar_sustitutos.
-        resultado_sustitutos = await cliente.call_tool(
+        # 4. Testing buscar_sustitutos.
+        substitutes_result = await client.call_tool(
             "buscar_sustitutos",
             {"sku_original": "S1001"},
         )
 
         print("\nResultado de buscar_sustitutos:")
-        print(resultado_sustitutos)
+        print(substitutes_result)
 
 
 
