@@ -263,49 +263,49 @@ def _validate_purchasable_product(sku: str, quantity: int) -> tuple[dict | None,
 @mcp.tool()
 def obtener_cliente(cliente_id: str) -> dict:
     """Obtiene los datos de un cliente a partir de su identificador."""
-    cliente = get_record(clientes, "cliente_id", cliente_id)
-    if cliente is None:
+    customer = get_record(clientes, "cliente_id", cliente_id)
+    if customer is None:
         return {"encontrado": False, "mensaje": f"No existe el cliente {cliente_id}."}
-    return {"encontrado": True, "cliente": cliente}
+    return {"encontrado": True, "cliente": customer}
 
 
 @mcp.tool()
 def obtener_contacto(conversacion_id: str) -> dict:
     """Obtiene el contacto programado y los productos propuestos para la conversación."""
-    conversacion = next((c for c in conversaciones if c["conversacion_id"] == conversacion_id), None)
-    if conversacion is None:
+    conversation = next((c for c in conversaciones if c["conversacion_id"] == conversacion_id), None)
+    if conversation is None:
         return {"encontrado": False, "mensaje": f"No existe la conversación {conversacion_id}."}
-    cliente_id, fecha = conversacion["cliente_id"], conversacion["fecha"]
-    contactos = cronograma[(cronograma["cliente_id"].astype(str) == cliente_id) & (cronograma["fecha"].astype(str).str[:10] == fecha)]
-    if contactos.empty:
-        return {"encontrado": False, "mensaje": f"No se encontró contacto programado para {cliente_id} el {fecha}."}
-    productos = []
-    for _, contacto in contactos.iterrows():
-        for sku in split_skus(contacto["skus"]):
-            productos.append({"sku": sku, "producto": get_record(catalogo, "sku", sku), "stock": get_record(stock, "sku", sku)})
-    return {"encontrado": True, "conversacion_id": conversacion_id, "cliente_id": cliente_id, "fecha": fecha, "motivo": contactos.iloc[0]["motivo"], "productos": productos}
+    customer_id, contact_date = conversation["cliente_id"], conversation["fecha"]
+    contacts = cronograma[(cronograma["cliente_id"].astype(str) == customer_id) & (cronograma["fecha"].astype(str).str[:10] == contact_date)]
+    if contacts.empty:
+        return {"encontrado": False, "mensaje": f"No se encontró contacto programado para {customer_id} el {contact_date}."}
+    products = []
+    for _, contact in contacts.iterrows():
+        for sku in split_skus(contact["skus"]):
+            products.append({"sku": sku, "producto": get_record(catalogo, "sku", sku), "stock": get_record(stock, "sku", sku)})
+    return {"encontrado": True, "conversacion_id": conversacion_id, "cliente_id": customer_id, "fecha": contact_date, "motivo": contacts.iloc[0]["motivo"], "productos": products}
 
 
 @mcp.tool()
 def consultar_producto(sku: str) -> dict:
     """Consulta la información de un producto del catálogo por SKU."""
-    producto = get_record(catalogo, "sku", sku)
-    if producto is None:
+    product = get_record(catalogo, "sku", sku)
+    if product is None:
         return {"encontrado": False, "mensaje": f"No existe el producto {sku}."}
-    return {"encontrado": True, "producto": producto}
+    return {"encontrado": True, "producto": product}
 
 
 @mcp.tool()
 def consultar_stock(sku: str) -> dict:
     """Consulta las unidades disponibles de un producto."""
-    disponibilidad = get_record(stock, "sku", sku)
-    if disponibilidad is None:
+    availability = get_record(stock, "sku", sku)
+    if availability is None:
         return {"encontrado": False, "mensaje": f"No hay información de stock para {sku}."}
     try:
-        unidades = int(disponibilidad["unidades"])
+        units = int(availability["unidades"])
     except (KeyError, TypeError, ValueError):
         return {"encontrado": False, "mensaje": "El dato de stock no es válido."}
-    return {"encontrado": True, "sku": sku, "unidades_disponibles": unidades}
+    return {"encontrado": True, "sku": sku, "unidades_disponibles": units}
 
 
 @mcp.tool()
@@ -325,7 +325,7 @@ def buscar_complementos(cliente_id: str, sku_original: str) -> str:
             "error": "El producto original no existe en el catálogo."
         }, ensure_ascii=False)
 
-    candidatos = calculate_complements(
+    candidates = calculate_complements(
         purchases=lineas,
         catalog=catalogo,
         original_sku=sku_original,
@@ -333,41 +333,41 @@ def buscar_complementos(cliente_id: str, sku_original: str) -> str:
         max_candidates=parametros_complementos["candidatos"],
     )
 
-    if candidatos.empty:
+    if candidates.empty:
         return json.dumps({
             "mensaje": "No se encontraron complementos candidatos.",
             "candidatos": [],
         }, ensure_ascii=False)
 
-    # SKU de productos que el cliente compra habitualmente.
-    ciclos_cliente = ciclos[
+    # SKUs of products the customer usually buys.
+    customer_cycles = ciclos[
         ciclos["cliente_id"].astype(str) == cliente_id
     ]
 
-    skus_habituales = set(
-        ciclos_cliente["sku"].astype(str)
+    usual_skus = set(
+        customer_cycles["sku"].astype(str)
     )
 
-    # Subcategorías correspondientes a esos SKU.
-    subcategorias_habituales = set(
+    # Subcategories for those SKUs.
+    usual_subcategories = set(
         catalogo[
-            catalogo["sku"].astype(str).isin(skus_habituales)
+            catalogo["sku"].astype(str).isin(usual_skus)
         ]["subcategoria"].dropna()
     )
 
-    # Excluir candidatos de subcategorías que el cliente ya compra.
-    candidatos = candidatos[
-        ~candidatos["subcategoria"].isin(subcategorias_habituales)
+    # Exclude candidates from subcategories the customer already buys.
+    candidates = candidates[
+        ~candidates["subcategoria"].isin(usual_subcategories)
     ].copy()
 
-    registros = []
-    for registro in candidatos.to_dict(orient="records"):
-        candidato = clean_values(registro)
-        sku_candidato = str(candidato.get("sku_candidato") or candidato.get("sku") or "").strip()
-        fila_stock = get_record(stock, "sku", sku_candidato) if sku_candidato else None
-        if fila_stock is not None:
-            candidato["unidades_disponibles"] = fila_stock.get("unidades")
-        registros.append(_compact_candidate(candidato))
+    candidate_rows = []
+    for raw_candidate in candidates.to_dict(orient="records"):
+        candidate = clean_values(raw_candidate)
+        candidate_sku = str(candidate.get("sku_candidato") or candidate.get("sku") or "").strip()
+        stock_row = get_record(stock, "sku", candidate_sku) if candidate_sku else None
+        if stock_row is not None:
+            candidate["unidades_disponibles"] = stock_row.get("unidades")
+        candidate_rows.append(_compact_candidate(candidate))
 
     return json.dumps({
         "mensaje": (
@@ -375,7 +375,7 @@ def buscar_complementos(cliente_id: str, sku_original: str) -> str:
             "Verificá stock, carrito, preferencias y reglas de la casa "
             "antes de recomendar."
         ),
-        "candidatos": registros,
+        "candidatos": candidate_rows,
     }, ensure_ascii=False)
 
 
@@ -393,10 +393,10 @@ def buscar_sustitutos(sku_original: str) -> dict:
     """
     sku_original = str(sku_original).strip()
 
-    # Recuperar el producto original completo.
-    producto_original = get_record(catalogo, "sku", sku_original)
+    # Retrieve the full original product.
+    original_product = get_record(catalogo, "sku", sku_original)
 
-    if producto_original is None:
+    if original_product is None:
         return {
             "encontrado": False,
             "sku_original": sku_original,
@@ -406,7 +406,7 @@ def buscar_sustitutos(sku_original: str) -> dict:
         }
 
     try:
-        resultado = calcular_sustitutos(
+        result = calcular_sustitutos(
             original_sku=sku_original,
             catalog=catalogo,
             stock=stock,
@@ -418,52 +418,52 @@ def buscar_sustitutos(sku_original: str) -> dict:
             ),
         )
 
-        # Preparar los candidatos.
-        candidatos = [
-            _compact_candidate(clean_values(registro))
-            for registro in resultado.to_dict(orient="records")
+        # Prepare the candidates.
+        candidates = [
+            _compact_candidate(clean_values(raw_candidate))
+            for raw_candidate in result.to_dict(orient="records")
         ]
 
-        # Preparar también los atributos del producto original.
-        original_compacto = _compact_candidate(producto_original)
+        # Also prepare the attributes of the original product.
+        original_compact = _compact_candidate(original_product)
 
         ################
-        # Diagnóstico: producto original.
+        # Diagnostic: original product.
         print("\n[DIAGNÓSTICO PRODUCTO ORIGINAL]", file=sys.stderr)
         print(
-            json.dumps(original_compacto, ensure_ascii=False, indent=2),
+            json.dumps(original_compact, ensure_ascii=False, indent=2),
             file=sys.stderr,
         )
         print("================================\n", file=sys.stderr)
 
         ################
-        respuesta = {
+        response = {
             "encontrado": True,
             "sku_original": sku_original,
-            "producto_original": original_compacto,
-            "cantidad_candidatos": len(candidatos),
-            "candidatos": candidatos,
+            "producto_original": original_compact,
+            "cantidad_candidatos": len(candidates),
+            "candidatos": candidates,
             "mensaje": (
                 "Se incluyen los datos del producto original y los candidatos. "
                 "El agente debe comparar la necesidad del candidato con la del "
                 "original y validar talle, FPS y preferencias del cliente, "
                 "según corresponda."
-                if candidatos
+                if candidates
                 else "No se encontraron sustitutos que cumplan los criterios."
             ),
         }
 
 
-        # Diagnóstico: respuesta completa de buscar_sustitutos.
+        # Diagnostic: full response of buscar_sustitutos.
         print("\n[RESPUESTA COMPLETA DE BUSCAR_SUSTITUTOS]", file=sys.stderr)
         print(
-            json.dumps(respuesta, ensure_ascii=False, indent=2),
+            json.dumps(response, ensure_ascii=False, indent=2),
             file=sys.stderr,
         )
         print("==========================================\n", file=sys.stderr)
 
 
-        return respuesta
+        return response
         ################
  
 
@@ -471,7 +471,7 @@ def buscar_sustitutos(sku_original: str) -> dict:
         return {
             "encontrado": False,
             "sku_original": sku_original,
-            "producto_original": _compact_candidate(producto_original),
+            "producto_original": _compact_candidate(original_product),
             "candidatos": [],
             "mensaje": f"No se pudieron calcular los sustitutos: {error}",
         }
@@ -525,19 +525,19 @@ def registrar_decision(
     ]
 
     criterios = [
-        str(criterio).strip()
-        for criterio in (criterios or [])
-        if str(criterio).strip()
+        str(criterion).strip()
+        for criterion in (criterios or [])
+        if str(criterion).strip()
     ]
 
     reglas_aplicadas = [
-        str(regla).strip()
-        for regla in (reglas_aplicadas or [])
-        if str(regla).strip()
+        str(rule).strip()
+        for rule in (reglas_aplicadas or [])
+        if str(rule).strip()
     ]
 
-    # Validar que la conversación exista y pertenezca al cliente.
-    conversacion = next(
+    # Validate that the conversation exists and belongs to the customer.
+    conversation = next(
         (
             c for c in conversaciones
             if str(c.get("conversacion_id")) == conversacion_id
@@ -545,13 +545,13 @@ def registrar_decision(
         None,
     )
 
-    if conversacion is None:
+    if conversation is None:
         return {
             "ok": False,
             "mensaje": "La conversación no existe.",
         }
 
-    if str(conversacion.get("cliente_id")) != cliente_id:
+    if str(conversation.get("cliente_id")) != cliente_id:
         return {
             "ok": False,
             "mensaje": "La conversación no corresponde al cliente indicado.",
@@ -563,29 +563,29 @@ def registrar_decision(
             "mensaje": "Cliente inexistente o inválido.",
         }
 
-    # Validar tipo de decisión.
+    # Validate decision type.
     if tipo_decision not in TIPOS_DECISION:
         return {
             "ok": False,
             "mensaje": f"Tipo de decisión inválido: {tipo_decision}.",
         }
 
-    # Validar resultado.
+    # Validate result.
     if resultado not in RESULTADOS_DECISION:
         return {
             "ok": False,
             "mensaje": f"Resultado inválido: {resultado}.",
         }
 
-    # Validar identificadores de reglas.
-    reglas_desconocidas = set(reglas_aplicadas) - REGLAS_VALIDAS
+    # Validate rule identifiers.
+    unknown_rules = set(reglas_aplicadas) - REGLAS_VALIDAS
 
-    if reglas_desconocidas:
+    if unknown_rules:
         return {
             "ok": False,
             "mensaje": (
                 "Se incluyeron identificadores de reglas desconocidos: "
-                f"{sorted(reglas_desconocidas)}"
+                f"{sorted(unknown_rules)}"
             ),
         }
 
@@ -595,15 +595,15 @@ def registrar_decision(
             "mensaje": "Debe indicarse al menos una regla aplicada.",
         }
 
-    # Validar que las decisiones de recomendación tengan un producto.
+    # Validate that recommendation decisions have a product.
     if resultado == "recomendado" and not sku_elegido:
         return {
             "ok": False,
             "mensaje": "Una decisión recomendada debe indicar el SKU elegido.",
         }
 
-    # El producto recomendado debe pertenecer a los candidatos evaluados.
-    # La reposición del producto original es la excepción.
+    # The recommended product must belong to the evaluated candidates.
+    # Replenishing the original product is the exception.
     if (
         resultado == "recomendado"
         and tipo_decision in {"sustituto", "complemento"}
@@ -616,14 +616,14 @@ def registrar_decision(
             ),
         }
 
-    # Verificar que los SKU registrados existan en el catálogo.
-    skus_a_validar = (
+    # Verify that the registered SKUs exist in the catalog.
+    skus_to_validate = (
         candidatos_evaluados
         + ([sku_original] if sku_original else [])
         + ([sku_elegido] if sku_elegido else [])
     )
 
-    for sku in set(skus_a_validar):
+    for sku in set(skus_to_validate):
         if get_record(catalogo, "sku", sku) is None:
             return {
                 "ok": False,
@@ -632,7 +632,7 @@ def registrar_decision(
 
     from datetime import datetime
 
-    registro = {
+    decision = {
         "decision_id": str(uuid4()),
         "conversacion_id": conversacion_id,
         "cliente_id": cliente_id,
@@ -648,20 +648,20 @@ def registrar_decision(
     }
 
     with _LOCK:
-        decisiones = _read_json(DECISIONS_FILE, [])
+        decisions = _read_json(DECISIONS_FILE, [])
 
-        if not isinstance(decisiones, list):
+        if not isinstance(decisions, list):
             return {
                 "ok": False,
                 "mensaje": "El archivo de decisiones tiene un formato inválido.",
             }
 
-        decisiones.append(registro)
-        _save_json(DECISIONS_FILE, decisiones)
+        decisions.append(decision)
+        _save_json(DECISIONS_FILE, decisions)
 
     return {
         "ok": True,
-        "decision_id": registro["decision_id"],
+        "decision_id": decision["decision_id"],
         "mensaje": "Decisión registrada correctamente.",
     }
 
