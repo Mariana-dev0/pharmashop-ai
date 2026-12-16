@@ -672,8 +672,8 @@ def ver_carrito(cliente_id: str) -> dict:
     if not _customer_is_valid(cliente_id):
         return {"ok": False, "mensaje": "Cliente no encontrado."}
     with _LOCK:
-        carritos = _read_json(CART_FILE, {})
-        return {"ok": True, "cliente_id": cliente_id, "items": carritos.get(cliente_id, [])}
+        carts = _read_json(CART_FILE, {})
+        return {"ok": True, "cliente_id": cliente_id, "items": carts.get(cliente_id, [])}
 
 
 @mcp.tool()
@@ -686,19 +686,19 @@ def obtener_propuestas_pendientes(cliente_id: str, conversacion_id: str) -> dict
         return {"ok": False, "mensaje": "La conversación no corresponde al cliente.", "propuestas": []}
 
     with _LOCK:
-        propuestas = _read_json(PENDING_FILE, {})
-        resultado = []
-        for propuesta_id, propuesta in propuestas.items():
+        proposals = _read_json(PENDING_FILE, {})
+        result = []
+        for proposal_id, proposal in proposals.items():
             if (
-                propuesta.get("cliente_id") == cliente_id
-                and str(propuesta.get("conversacion_id") or "").strip() == conversacion_id
-                and propuesta.get("estado") == "pendiente"
+                proposal.get("cliente_id") == cliente_id
+                and str(proposal.get("conversacion_id") or "").strip() == conversacion_id
+                and proposal.get("estado") == "pendiente"
             ):
-                resultado.append({
-                    "propuesta_id": propuesta_id,
-                    "sku": str(propuesta.get("sku", "")),
-                    "cantidad": int(propuesta.get("cantidad", 0)),
-                    "accion": propuesta.get("accion", "agregar"),
+                result.append({
+                    "propuesta_id": proposal_id,
+                    "sku": str(proposal.get("sku", "")),
+                    "cantidad": int(proposal.get("cantidad", 0)),
+                    "accion": proposal.get("accion", "agregar"),
                     "estado": "pendiente",
                 })
 
@@ -706,7 +706,7 @@ def obtener_propuestas_pendientes(cliente_id: str, conversacion_id: str) -> dict
         "ok": True,
         "cliente_id": cliente_id,
         "conversacion_id": conversacion_id,
-        "propuestas": resultado,
+        "propuestas": result,
     }
 
 
@@ -719,62 +719,62 @@ def proponer_producto_carrito(cliente_id: str, sku: str, cantidad: int = 1, repo
         return {"ok": False, "mensaje": "La conversación no corresponde al cliente; no se creó la propuesta."}
    
     ###############
-    producto, _, error = _validate_purchasable_product(sku, cantidad)
+    product, _, error = _validate_purchasable_product(sku, cantidad)
     if error:
         return {"ok": False, "mensaje": error}
 
-    # Bloqueo determinístico de marcas rechazadas por el cliente.
-    if _brand_rejected_by_customer(cliente_id, producto):
-        marca = producto.get("marca", "esa marca")
+    # Deterministic block of brands rejected by the customer.
+    if _brand_rejected_by_customer(cliente_id, product):
+        brand = product.get("marca", "esa marca")
         return {
             "ok": False,
             "sku": sku,
             "mensaje": (
                 f"No se creó la propuesta porque el cliente indicó que no quiere "
-                f"productos de la marca {marca}."
+                f"productos de la marca {brand}."
             ),
         }
     ################
-    if _is_infant_formula_product(producto) and reposicion_solicitada is not True:
+    if _is_infant_formula_product(product) and reposicion_solicitada is not True:
         return {"ok": False, "mensaje": "La fórmula infantil solo puede reponerse si el cliente la solicitó explícitamente; no se ofrece como complemento ni sustituto."}
     
     
     with _LOCK:
-        # Evitar proponer nuevamente un SKU que ya está en el carrito.
-        carritos = _read_json(CART_FILE, {})
-        items_carrito = carritos.get(cliente_id, [])
+        # Avoid proposing again a SKU that is already in the cart.
+        carts = _read_json(CART_FILE, {})
+        cart_items = carts.get(cliente_id, [])
 
-        existente = next(
-            (item for item in items_carrito if str(item.get("sku")) == str(sku)),
+        existing = next(
+            (item for item in cart_items if str(item.get("sku")) == str(sku)),
             None,
         )
 
-        if existente:
+        if existing:
             return {
                 "ok": False,
                 "sku": sku,
-                "cantidad_en_carrito": int(existente.get("cantidad", 0)),
+                "cantidad_en_carrito": int(existing.get("cantidad", 0)),
                 "mensaje": (
                     f"El producto {sku} ya está en el carrito. "
                     "No se creó una nueva propuesta."
                 ),
             }
 
-        # Reutilizar exclusivamente una propuesta pendiente del mismo
-        # cliente, SKU y conversación. Las propuestas de otras conversaciones
-        # no deben bloquear ni contaminar el flujo actual.
-        propuestas = _read_json(PENDING_FILE, {})
-        conversacion_actual = str(conversacion_id or "").strip()
-        coincidencias = [
-            (pid, p) for pid, p in propuestas.items()
+        # Reuse exclusively a pending proposal from the same
+        # customer, SKU and conversation. Proposals from other conversations
+        # must neither block nor contaminate the current flow.
+        proposals = _read_json(PENDING_FILE, {})
+        current_conversation = str(conversacion_id or "").strip()
+        matches = [
+            (pid, p) for pid, p in proposals.items()
             if str(p.get("cliente_id") or "").strip() == cliente_id
-            and str(p.get("conversacion_id") or "").strip() == conversacion_actual
+            and str(p.get("conversacion_id") or "").strip() == current_conversation
             and str(p.get("sku") or "").strip() == str(sku).strip()
             and p.get("estado") == "pendiente"
             and p.get("accion", "agregar") != "quitar"
         ]
 
-        if len(coincidencias) > 1:
+        if len(matches) > 1:
             return {
                 "ok": False,
                 "sku": sku,
@@ -784,53 +784,53 @@ def proponer_producto_carrito(cliente_id: str, sku: str, cantidad: int = 1, repo
                 ),
             }
 
-        if coincidencias:
-            propuesta_existente_id, pendiente = coincidencias[0]
+        if matches:
+            existing_proposal_id, pending = matches[0]
 
-            nombre = next(
-                (str(v) for k, v in producto.items()
+            name = next(
+                (str(v) for k, v in product.items()
                  if normalize_text(k) in {"nombre", "producto", "descripcion", "descripción"}),
                 sku,
             )
-            precio = next(
-                (v for k, v in producto.items()
+            price = next(
+                (v for k, v in product.items()
                  if normalize_text(k) in {"precio", "precio_venta"}),
                 None,
             )
             return {
                 "ok": True,
                 "reutilizada": True,
-                "propuesta_id": propuesta_existente_id,
-                "conversacion_id": conversacion_actual,
+                "propuesta_id": existing_proposal_id,
+                "conversacion_id": current_conversation,
                 "sku": sku,
-                "producto": nombre,
-                "cantidad": int(pendiente.get("cantidad", cantidad)),
-                "precio": precio,
+                "producto": name,
+                "cantidad": int(pending.get("cantidad", cantidad)),
+                "precio": price,
                 "estado": "pendiente_confirmacion",
                 "mensaje": "Se recuperó la propuesta pendiente existente. El carrito aún no fue modificado.",
             }
 
-        propuesta_id = str(uuid4())
-        propuestas[propuesta_id] = {
+        proposal_id = str(uuid4())
+        proposals[proposal_id] = {
             "cliente_id": cliente_id,
             "conversacion_id": str(conversacion_id or "").strip(),
             "sku": sku,
             "cantidad": cantidad,
             "estado": "pendiente",
         }
-        _save_json(PENDING_FILE, propuestas)
+        _save_json(PENDING_FILE, proposals)
 
-    
-    nombre = next((str(v) for k, v in producto.items() if normalize_text(k) in {"nombre", "producto", "descripcion", "descripción"}), sku)
-    precio = next((v for k, v in producto.items() if normalize_text(k) in {"precio", "precio_venta"}), None)
+
+    name = next((str(v) for k, v in product.items() if normalize_text(k) in {"nombre", "producto", "descripcion", "descripción"}), sku)
+    price = next((v for k, v in product.items() if normalize_text(k) in {"precio", "precio_venta"}), None)
     return {
         "ok": True,
-        "propuesta_id": propuesta_id,
+        "propuesta_id": proposal_id,
         "conversacion_id": str(conversacion_id).strip(),
         "sku": sku,
-        "producto": nombre,
+        "producto": name,
         "cantidad": cantidad,
-        "precio": precio,
+        "precio": price,
         "estado": "pendiente_confirmacion",
         "mensaje": "Propuesta creada. El carrito aún no fue modificado.",
     }
@@ -842,30 +842,30 @@ def confirmar_propuesta_carrito(propuesta_id: str, confirmacion_explicita: bool 
     if confirmacion_explicita is not True:
         return {"ok": False, "mensaje": "Falta confirmación explícita del cliente; el carrito no fue modificado."}
     with _LOCK:
-        propuestas = _read_json(PENDING_FILE, {})
-        propuesta = propuestas.get(propuesta_id)
-        if not propuesta or propuesta.get("estado") != "pendiente":
+        proposals = _read_json(PENDING_FILE, {})
+        proposal = proposals.get(propuesta_id)
+        if not proposal or proposal.get("estado") != "pendiente":
             return {"ok": False, "mensaje": "La propuesta no existe o ya fue procesada."}
         if (
             not conversacion_id
-            or str(propuesta.get("conversacion_id") or "").strip() != str(conversacion_id).strip()
+            or str(proposal.get("conversacion_id") or "").strip() != str(conversacion_id).strip()
         ):
             return {"ok": False, "mensaje": "La propuesta no pertenece a esta conversación. El carrito no fue modificado."}
-        cliente_id, sku, cantidad = propuesta["cliente_id"], propuesta["sku"], int(propuesta["cantidad"])
-        if not _conversation_belongs_to_customer(conversacion_id, cliente_id):
+        customer_id, sku, quantity = proposal["cliente_id"], proposal["sku"], int(proposal["cantidad"])
+        if not _conversation_belongs_to_customer(conversacion_id, customer_id):
             return {"ok": False, "mensaje": "La conversación no corresponde al cliente. El carrito no fue modificado."}
         
         ##############
-        producto, _, error = _validate_purchasable_product(sku, cantidad)
+        product, _, error = _validate_purchasable_product(sku, quantity)
         if error:
-            propuesta["estado"] = "rechazada_por_validacion"
-            _save_json(PENDING_FILE, propuestas)
+            proposal["estado"] = "rechazada_por_validacion"
+            _save_json(PENDING_FILE, proposals)
             return {"ok": False, "mensaje": error}
 
-        # Volver a validar las restricciones antes de modificar el carrito.
-        if _brand_rejected_by_customer(cliente_id, producto):
-            propuesta["estado"] = "rechazada_por_restriccion"
-            _save_json(PENDING_FILE, propuestas)
+        # Validate the restrictions again before modifying the cart.
+        if _brand_rejected_by_customer(customer_id, product):
+            proposal["estado"] = "rechazada_por_restriccion"
+            _save_json(PENDING_FILE, proposals)
             return {
                 "ok": False,
                 "mensaje": (
@@ -875,21 +875,21 @@ def confirmar_propuesta_carrito(propuesta_id: str, confirmacion_explicita: bool 
             }
 
         ##################
-        carritos = _read_json(CART_FILE, {})
-        items = carritos.setdefault(cliente_id, [])
-        existente = next((item for item in items if item["sku"] == sku), None)
-        cantidad_total = cantidad + (int(existente["cantidad"]) if existente else 0)
-        _, stock_row, error = _validate_purchasable_product(sku, cantidad_total)
+        carts = _read_json(CART_FILE, {})
+        items = carts.setdefault(customer_id, [])
+        existing = next((item for item in items if item["sku"] == sku), None)
+        total_quantity = quantity + (int(existing["cantidad"]) if existing else 0)
+        _, stock_row, error = _validate_purchasable_product(sku, total_quantity)
         if error:
             return {"ok": False, "mensaje": error}
-        if existente:
-            existente["cantidad"] = cantidad_total
+        if existing:
+            existing["cantidad"] = total_quantity
         else:
-            items.append({"sku": sku, "cantidad": cantidad})
-        _save_json(CART_FILE, carritos)
-        propuesta["estado"] = "confirmada"
-        _save_json(PENDING_FILE, propuestas)
-        return {"ok": True, "cliente_id": cliente_id, "sku": sku, "cantidad_agregada": cantidad, "items": items, "mensaje": "Producto agregado al carrito tras confirmación explícita."}
+            items.append({"sku": sku, "cantidad": quantity})
+        _save_json(CART_FILE, carts)
+        proposal["estado"] = "confirmada"
+        _save_json(PENDING_FILE, proposals)
+        return {"ok": True, "cliente_id": customer_id, "sku": sku, "cantidad_agregada": quantity, "items": items, "mensaje": "Producto agregado al carrito tras confirmación explícita."}
 
 
 @mcp.tool()
@@ -900,13 +900,13 @@ def proponer_quitar_producto_carrito(cliente_id: str, sku: str, conversacion_id:
     if not _conversation_belongs_to_customer(conversacion_id, cliente_id):
         return {"ok": False, "mensaje": "La conversación no corresponde al cliente; no se creó la propuesta."}
     with _LOCK:
-        carritos = _read_json(CART_FILE, {})
-        if not any(item["sku"] == sku for item in carritos.get(cliente_id, [])):
+        carts = _read_json(CART_FILE, {})
+        if not any(item["sku"] == sku for item in carts.get(cliente_id, [])):
             return {"ok": False, "mensaje": "Ese SKU no está en el carrito."}
-        propuestas = _read_json(PENDING_FILE, {})
+        proposals = _read_json(PENDING_FILE, {})
         pid = str(uuid4())
-        propuestas[pid] = {"cliente_id": cliente_id, "conversacion_id": str(conversacion_id or "").strip(), "sku": sku, "cantidad": 0, "accion": "quitar", "estado": "pendiente"}
-        _save_json(PENDING_FILE, propuestas)
+        proposals[pid] = {"cliente_id": cliente_id, "conversacion_id": str(conversacion_id or "").strip(), "sku": sku, "cantidad": 0, "accion": "quitar", "estado": "pendiente"}
+        _save_json(PENDING_FILE, proposals)
     return {"ok": True, "propuesta_id": pid, "sku": sku, "accion": "quitar", "estado": "pendiente_confirmacion", "mensaje": "Propuesta de quitar creada; carrito sin cambios."}
 
 
@@ -916,8 +916,8 @@ def confirmar_quitar_carrito(propuesta_id: str, confirmacion_explicita: bool = F
     if confirmacion_explicita is not True:
         return {"ok": False, "mensaje": "Falta confirmación explícita; el carrito no fue modificado."}
     with _LOCK:
-        propuestas = _read_json(PENDING_FILE, {})
-        p = propuestas.get(propuesta_id)
+        proposals = _read_json(PENDING_FILE, {})
+        p = proposals.get(propuesta_id)
         if not p or p.get("estado") != "pendiente" or p.get("accion") != "quitar":
             return {"ok": False, "mensaje": "La propuesta no existe o ya fue procesada."}
         if (
@@ -927,16 +927,16 @@ def confirmar_quitar_carrito(propuesta_id: str, confirmacion_explicita: bool = F
             return {"ok": False, "mensaje": "La propuesta no pertenece a esta conversación. El carrito no fue modificado."}
         if not _conversation_belongs_to_customer(conversacion_id, p["cliente_id"]):
             return {"ok": False, "mensaje": "La conversación no corresponde al cliente. El carrito no fue modificado."}
-        carritos = _read_json(CART_FILE, {})
-        items = carritos.get(p["cliente_id"], [])
-        nuevos = [item for item in items if item["sku"] != p["sku"]]
-        if len(nuevos) == len(items):
+        carts = _read_json(CART_FILE, {})
+        items = carts.get(p["cliente_id"], [])
+        remaining = [item for item in items if item["sku"] != p["sku"]]
+        if len(remaining) == len(items):
             return {"ok": False, "mensaje": "El producto ya no está en el carrito."}
-        carritos[p["cliente_id"]] = nuevos
-        _save_json(CART_FILE, carritos)
+        carts[p["cliente_id"]] = remaining
+        _save_json(CART_FILE, carts)
         p["estado"] = "confirmada"
-        _save_json(PENDING_FILE, propuestas)
-        return {"ok": True, "items": nuevos, "mensaje": "Producto quitado tras confirmación explícita."}
+        _save_json(PENDING_FILE, proposals)
+        return {"ok": True, "items": remaining, "mensaje": "Producto quitado tras confirmación explícita."}
 
 
 @mcp.tool()
@@ -945,8 +945,8 @@ def obtener_memoria_cliente(cliente_id: str) -> dict:
     if not _customer_is_valid(cliente_id):
         return {"ok": False, "mensaje": "Cliente no encontrado."}
     with _LOCK:
-        memoria = _read_json(MEMORY_FILE, {})
-        return {"ok": True, "cliente_id": cliente_id, "memoria": memoria.get(cliente_id, {"preferencias": [], "restricciones": [], "no_contactar": False})}
+        memory = _read_json(MEMORY_FILE, {})
+        return {"ok": True, "cliente_id": cliente_id, "memoria": memory.get(cliente_id, {"preferencias": [], "restricciones": [], "no_contactar": False})}
 
 
 @mcp.tool()
@@ -975,20 +975,20 @@ def guardar_preferencia_cliente(cliente_id: str, tipo: str, valor: str) -> dict:
     tipo = normalize_text(tipo)
     if tipo not in {"preferencia", "restriccion", "no_contactar"}:
         return {"ok": False, "mensaje": "Tipo inválido. Usá preferencia, restriccion o no_contactar."}
-    valor_limpio = str(valor).strip()
-    if tipo != "no_contactar" and not valor_limpio:
+    clean_value = str(valor).strip()
+    if tipo != "no_contactar" and not clean_value:
         return {"ok": False, "mensaje": "La preferencia no puede estar vacía."}
     with _LOCK:
-        memoria = _read_json(MEMORY_FILE, {})
-        registro = memoria.setdefault(cliente_id, {"preferencias": [], "restricciones": [], "no_contactar": False})
+        memory = _read_json(MEMORY_FILE, {})
+        record = memory.setdefault(cliente_id, {"preferencias": [], "restricciones": [], "no_contactar": False})
         if tipo == "no_contactar":
-            registro["no_contactar"] = True
+            record["no_contactar"] = True
         else:
-            campo = "preferencias" if tipo == "preferencia" else "restricciones"
-            if valor_limpio not in registro[campo]:
-                registro[campo].append(valor_limpio)
-        _save_json(MEMORY_FILE, memoria)
-    return {"ok": True, "cliente_id": cliente_id, "memoria": registro, "mensaje": "Memoria guardada."}
+            field = "preferencias" if tipo == "preferencia" else "restricciones"
+            if clean_value not in record[field]:
+                record[field].append(clean_value)
+        _save_json(MEMORY_FILE, memory)
+    return {"ok": True, "cliente_id": cliente_id, "memoria": record, "mensaje": "Memoria guardada."}
 
 
 if __name__ == "__main__":
