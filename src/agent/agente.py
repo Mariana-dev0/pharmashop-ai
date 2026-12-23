@@ -1172,8 +1172,8 @@ async def run_tool(
     session_read_data: dict | None = None,
     auxiliary_mcp_tools: list | None = None,
 ) -> str:
-    """Ejecuta una herramienta MCP o la revisión interna del auxiliar."""
-    detalle_accion = json.dumps(arguments or {}, ensure_ascii=False)
+    """Runs an MCP tool or the internal review of the auxiliary agent."""
+    action_detail = json.dumps(arguments or {}, ensure_ascii=False)
     if name == "revisar_candidatos":
         report_action(
             "principal",
@@ -1184,7 +1184,7 @@ async def run_tool(
         report_action(
             "principal",
             "Solicita ejecución de herramienta",
-            f"Herramienta: {name} | Argumentos: {detalle_accion[:350]}",
+            f"Herramienta: {name} | Argumentos: {action_detail[:350]}",
         )
     if name not in available_names:
         report_action("principal", "Herramienta no disponible", name, "Error")
@@ -1198,32 +1198,32 @@ async def run_tool(
     if name == "revisar_candidatos":
         if anthropic_client is None:
             return json.dumps({"ok": False, "error": "No se pudo iniciar el auxiliar."}, ensure_ascii=False)
-        resultado_auxiliar = await run_auxiliary_review(
+        auxiliary_result = await run_auxiliary_review(
             anthropic_client=anthropic_client,
             mcp_client=mcp_client,
             search_type=arguments.get("tipo_busqueda", ""),
             original_sku=str(arguments.get("sku_original", "")).strip(),
             current_customer_id=current_customer_id,
-            # Pasar el diccionario compartido, no una copia: si el auxiliar
-            # necesita leer memoria/carrito, el principal reutiliza esos datos.
+            # Pass the shared dictionary, not a copy: if the auxiliary agent
+            # needs to read memory/cart, the main agent reuses that data.
             customer_data=session_read_data,
             auxiliary_mcp_tools=auxiliary_mcp_tools,
         )
         try:
-            resumen_auxiliar = json.loads(resultado_auxiliar)
+            auxiliary_summary = json.loads(auxiliary_result)
             report_action(
                 "principal",
                 "Recibe resultado del agente auxiliar",
-                f"Resultado: {resumen_auxiliar.get('resultado', 'sin resultado estructurado')} | SKU recomendado: {resumen_auxiliar.get('sku_recomendado')}",
+                f"Resultado: {auxiliary_summary.get('resultado', 'sin resultado estructurado')} | SKU recomendado: {auxiliary_summary.get('sku_recomendado')}",
                 "Revisión recibida",
             )
         except (TypeError, json.JSONDecodeError):
             report_action("principal", "Recibe resultado del agente auxiliar", status="Respuesta no estructurada")
-        return resultado_auxiliar
+        return auxiliary_result
 
 
-    # Los identificadores se toman del contexto de la sesión,
-    # nunca de una decisión del modelo.
+    # Identifiers come from the session context,
+    # never from a model decision.
     if "cliente_id" in arguments or name == "registrar_decision":
         if not current_customer_id:
             return json.dumps({
@@ -1255,21 +1255,21 @@ async def run_tool(
 
 
     if name == "proponer_producto_carrito":
-        texto = current_message.lower()
+        text = current_message.lower()
         arguments["reposicion_solicitada"] = bool(re.search(
             r"\b(reponer|reponerlo|reponerla|comprar|agregar|agreg[aá]r|sumar|llevar|quiero\s+(?:ese|esa|el|la|lo|la))\b",
-            texto,
+            text,
         ))
 
     if name in {"confirmar_propuesta_carrito", "confirmar_quitar_carrito"}:
 
-        propuesta_id = (
+        proposal_id = (
             arguments.get("propuesta_id")
             or arguments.get("proposal_id")
         )
 
-        # Debe existir una propuesta pendiente en esta conversación.
-        if not propuesta_id or propuesta_id not in pending_proposals:
+        # A pending proposal must exist in this conversation.
+        if not proposal_id or proposal_id not in pending_proposals:
             return json.dumps({
                 "ok": False,
                 "mensaje": (
@@ -1278,27 +1278,27 @@ async def run_tool(
                 )
             }, ensure_ascii=False)
 
-        propuesta = pending_proposals[propuesta_id]
-        if propuesta.get("conversacion_id") != current_conversation_id:
+        proposal = pending_proposals[proposal_id]
+        if proposal.get("conversacion_id") != current_conversation_id:
             return json.dumps({
                 "ok": False,
                 "mensaje": "La propuesta no está vinculada a esta conversación. No se modificó el carrito.",
             }, ensure_ascii=False)
 
-        # Verificar que el tipo de propuesta coincida con la herramienta.
-        tipo_esperado = (
+        # Check that the proposal type matches the tool.
+        expected_type = (
             "agregar"
             if name == "confirmar_propuesta_carrito"
             else "quitar"
         )
 
-        if propuesta["tipo"] != tipo_esperado:
+        if proposal["tipo"] != expected_type:
             return json.dumps({
                 "ok": False,
                 "mensaje": "El tipo de propuesta no coincide con la operación solicitada."
             }, ensure_ascii=False)
 
-        # Validar el mensaje actual del cliente.
+        # Validate the customer's current message.
         arguments["confirmacion_explicita"] = is_explicit_confirmation(current_message)
 
         if not arguments["confirmacion_explicita"]:
@@ -1321,49 +1321,49 @@ async def run_tool(
 
 
 
-        resultado = await mcp_client.call_tool(name, arguments)
-        texto = resultado_mcp_a_texto(resultado)
+        result = await mcp_client.call_tool(name, arguments)
+        text = resultado_mcp_a_texto(result)
 
-        if getattr(resultado, "is_error", False):
+        if getattr(result, "is_error", False):
             report_action("principal", "Herramienta finalizada", name, "Error MCP")
-            print("[MCP TOOL ERROR]", texto, flush=True)
-            return json.dumps({"error": texto}, ensure_ascii=False)
+            print("[MCP TOOL ERROR]", text, flush=True)
+            return json.dumps({"error": text}, ensure_ascii=False)
 
         try:
-            datos_resultado = json.loads(texto)
+            result_data = json.loads(text)
         except (TypeError, json.JSONDecodeError):
-            datos_resultado = {}
+            result_data = {}
 
-        if session_read_data is not None and isinstance(datos_resultado, dict):
-            if name == "ver_carrito" and datos_resultado.get("ok") is True:
-                session_read_data["carrito"] = datos_resultado
-            elif name == "obtener_memoria_cliente" and datos_resultado.get("ok") is True:
-                session_read_data["memoria_cliente"] = datos_resultado
-            elif name == "guardar_preferencia_cliente" and datos_resultado.get("ok") is True:
+        if session_read_data is not None and isinstance(result_data, dict):
+            if name == "ver_carrito" and result_data.get("ok") is True:
+                session_read_data["carrito"] = result_data
+            elif name == "obtener_memoria_cliente" and result_data.get("ok") is True:
+                session_read_data["memoria_cliente"] = result_data
+            elif name == "guardar_preferencia_cliente" and result_data.get("ok") is True:
                 session_read_data["memoria_cliente"] = {
                     "ok": True,
                     "cliente_id": current_customer_id,
-                    "memoria": datos_resultado.get("memoria"),
+                    "memoria": result_data.get("memoria"),
                 }
-            elif name in {"confirmar_propuesta_carrito", "confirmar_quitar_carrito"} and datos_resultado.get("ok") is True:
+            elif name in {"confirmar_propuesta_carrito", "confirmar_quitar_carrito"} and result_data.get("ok") is True:
                 session_read_data["carrito"] = {
                     "ok": True,
                     "cliente_id": current_customer_id,
-                    "items": datos_resultado.get("items", []),
+                    "items": result_data.get("items", []),
                 }
 
-        # Registrar propuestas nuevas o recuperadas.
+        # Record new or retrieved proposals.
         if name in {
             "proponer_producto_carrito",
             "proponer_quitar_producto_carrito"
         }:
-            propuesta_id = (
-                datos_resultado.get("propuesta_id")
-                or datos_resultado.get("proposal_id")
+            proposal_id = (
+                result_data.get("propuesta_id")
+                or result_data.get("proposal_id")
             )
 
-            if datos_resultado.get("ok") is True and propuesta_id:
-                pending_proposals[propuesta_id] = {
+            if result_data.get("ok") is True and proposal_id:
+                pending_proposals[proposal_id] = {
                     "tipo": (
                         "agregar"
                         if name == "proponer_producto_carrito"
@@ -1377,28 +1377,28 @@ async def run_tool(
 
                 print(
                     "[PROPUESTA PENDIENTE]",
-                    propuesta_id,
+                    proposal_id,
                     flush=True
                 )
 
-        # Actualizar el estado después de una confirmación exitosa.
+        # Update the state after a successful confirmation.
         if name in {
             "confirmar_propuesta_carrito",
             "confirmar_quitar_carrito"
         }:
-            propuesta_id = (
+            proposal_id = (
                 arguments.get("propuesta_id")
                 or arguments.get("proposal_id")
             )
 
-            if datos_resultado.get("ok") is True:
-                pending_proposals.pop(propuesta_id, None)
+            if result_data.get("ok") is True:
+                pending_proposals.pop(proposal_id, None)
 
-        print("[MCP TOOL RESULT]", texto, flush=True)
+        print("[MCP TOOL RESULT]", text, flush=True)
         print("[FIN MCP TOOL]\n", flush=True)
         report_action("principal", "Herramienta finalizada", name, "Correcto")
 
-        return texto or "{}"
+        return text or "{}"
 #########################
     
 
@@ -1411,7 +1411,7 @@ async def run_tool(
 
 
 # --------------------------------------------------
-# 4. Contexto de contacto y sesiones
+# 4. Contact context and sessions
 # --------------------------------------------------
 
 async def get_contact_context(mcp_client, conversation_id: str) -> dict:
