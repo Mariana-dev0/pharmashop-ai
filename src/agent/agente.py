@@ -1415,39 +1415,39 @@ async def run_tool(
 # --------------------------------------------------
 
 async def get_contact_context(mcp_client, conversation_id: str) -> dict:
-    """Obtiene el contexto inicial del contacto mediante la herramienta MCP."""
+    """Gets the initial contact context through the MCP tool."""
     try:
         report_action("principal", "Consulta contacto programado", f"Conversación: {conversation_id}")
-        resultado = await mcp_client.call_tool(
+        result = await mcp_client.call_tool(
             "obtener_contacto",
             {"conversacion_id": conversation_id},
         )
-        texto = resultado_mcp_a_texto(resultado)
+        result_text = resultado_mcp_a_texto(result)
 
-        if getattr(resultado, "is_error", False):
+        if getattr(result, "is_error", False):
             return {
                 "encontrado": False,
-                "error": texto,
+                "error": result_text,
             }
 
-        # Las herramientas actuales suelen devolver JSON serializado como texto.
+        # Current tools usually return JSON serialized as text.
         try:
-            contexto = json.loads(texto)
+            context = json.loads(result_text)
         except (TypeError, json.JSONDecodeError):
-            return {"encontrado": False, "respuesta_mcp": texto}
+            return {"encontrado": False, "respuesta_mcp": result_text}
 
-        cliente_id = contexto.get("cliente_id")
-        if cliente_id:
+        customer_id = context.get("cliente_id")
+        if customer_id:
             try:
-                report_action("principal", "Consulta memoria del cliente", f"Cliente: {cliente_id}")
-                memoria_resultado = await mcp_client.call_tool(
-                    "obtener_memoria_cliente", {"cliente_id": cliente_id}
+                report_action("principal", "Consulta memoria del cliente", f"Cliente: {customer_id}")
+                memory_result = await mcp_client.call_tool(
+                    "obtener_memoria_cliente", {"cliente_id": customer_id}
                 )
-                memoria_texto = resultado_mcp_a_texto(memoria_resultado)
-                contexto["memoria_cliente"] = json.loads(memoria_texto)
+                memory_text = resultado_mcp_a_texto(memory_result)
+                context["memoria_cliente"] = json.loads(memory_text)
             except Exception as error:
-                contexto["memoria_cliente"] = {"ok": False, "error": str(error)}
-        return contexto
+                context["memoria_cliente"] = {"ok": False, "error": str(error)}
+        return context
 
     except Exception as error:
         return {
@@ -1457,99 +1457,99 @@ async def get_contact_context(mcp_client, conversation_id: str) -> dict:
 
 
 def build_system_with_context(context: dict) -> str:
-    """Agrega al prompt el contexto de contacto recuperado por MCP."""
-    contexto_json = json.dumps(context, ensure_ascii=False, indent=2)
+    """Appends the contact context retrieved through MCP to the prompt."""
+    context_json = json.dumps(context, ensure_ascii=False, indent=2)
 
     return (
         SYSTEM_PROMPT
         + "\n\nContexto del contacto actual, recuperado desde MCP:\n"
-        + contexto_json
+        + context_json
         + "\n\nUsá este contexto solo para orientar la conversación. "
           "Si no se encontró el contacto, no inventes sus datos ni productos."
     )
 
 
 def trim_history(messages: list[dict], max_messages: int = MAX_HISTORY_MESSAGES) -> None:
-    """Limita el historial sin dejar llamadas MCP/tool_result partidas."""
+    """Limits the history without leaving MCP/tool_result calls split apart."""
     if len(messages) <= max_messages:
         return
 
     messages[:] = messages[-max_messages:]
 
-    # Un historial válido debe comenzar con un mensaje del usuario, no con
-    # resultados de herramientas que dependían de un tool_use anterior.
+    # A valid history must start with a user message, not with
+    # tool results that depended on an earlier tool_use.
     while messages:
-        primero = messages[0]
-        contenido = primero.get("content", "")
-        es_solo_resultado_herramienta = (
-            isinstance(contenido, list)
-            and bool(contenido)
+        first = messages[0]
+        content = first.get("content", "")
+        is_only_tool_result = (
+            isinstance(content, list)
+            and bool(content)
             and all(
-                isinstance(bloque, dict)
-                and bloque.get("type") == "tool_result"
-                for bloque in contenido
+                isinstance(block, dict)
+                and block.get("type") == "tool_result"
+                for block in content
             )
         )
-        if primero.get("role") == "user" and not es_solo_resultado_herramienta:
+        if first.get("role") == "user" and not is_only_tool_result:
             break
         messages.pop(0)
 
-    # Si el recorte dejó un assistant tool_use al final sin su respuesta,
-    # descartamos ese turno incompleto.
+    # If the trim left an assistant tool_use at the end without its response,
+    # we discard that incomplete turn.
     if messages and messages[-1].get("role") == "assistant":
-        contenido = messages[-1].get("content", [])
-        if isinstance(contenido, list) and any(
-            isinstance(bloque, dict) and bloque.get("type") == "tool_use"
-            for bloque in contenido
+        content = messages[-1].get("content", [])
+        if isinstance(content, list) and any(
+            isinstance(block, dict) and block.get("type") == "tool_use"
+            for block in content
         ):
             messages.pop()
 
 
 def log_api_usage(response, agent: str = 'principal') -> None:
-    """Muestra tokens de entrada/salida y uso de prompt cache para diagnóstico."""
-    uso = getattr(response, "usage", None)
-    if uso is None or os.getenv("ANTHROPIC_USAGE_LOG", "1") != "1":
+    """Prints input/output tokens and prompt cache usage for diagnostics."""
+    usage = getattr(response, "usage", None)
+    if usage is None or os.getenv("ANTHROPIC_USAGE_LOG", "1") != "1":
         return
 
     print(
         f"[API usage][{agent.upper()}] "
-        f"input={getattr(uso, 'input_tokens', 0)} "
-        f"output={getattr(uso, 'output_tokens', 0)} "
-        f"cache_write={getattr(uso, 'cache_creation_input_tokens', 0)} "
-        f"cache_read={getattr(uso, 'cache_read_input_tokens', 0)}"
+        f"input={getattr(usage, 'input_tokens', 0)} "
+        f"output={getattr(usage, 'output_tokens', 0)} "
+        f"cache_write={getattr(usage, 'cache_creation_input_tokens', 0)} "
+        f"cache_read={getattr(usage, 'cache_read_input_tokens', 0)}"
     )
 
 def content_without_thinking(response):
-    """Serializa la respuesta de Claude sin bloques thinking firmados."""
-    contenido_limpio = []
+    """Serializes Claude's response without signed thinking blocks."""
+    clean_content = []
 
-    for bloque in response.content:
-        tipo = getattr(bloque, "type", None)
+    for block in response.content:
+        block_type = getattr(block, "type", None)
 
-        if tipo in ("thinking", "redacted_thinking"):
+        if block_type in ("thinking", "redacted_thinking"):
             continue
 
-        contenido_limpio.append(
-            bloque.model_dump(exclude_none=True)
+        clean_content.append(
+            block.model_dump(exclude_none=True)
         )
 
-    return contenido_limpio
+    return clean_content
 
 
 
 
 # --------------------------------------------------
-# 5. Ciclo de conversación con Claude
+# 5. Conversation loop with Claude
 # --------------------------------------------------
 
 async def responder(mensaje: str | None, conversacion_id: str) -> str:
     """
-    Inicia un contacto proactivo o procesa una respuesta del cliente.
+    Starts a proactive contact or processes a customer reply.
 
-    Primera llamada:
+    First call:
         responder(None, "V04")
 
-    Llamadas posteriores:
+    Subsequent calls:
         responder("Sí, dale, mandame ese.", "V04")
     """
     conversacion_id = conversacion_id.strip()
@@ -1557,128 +1557,128 @@ async def responder(mensaje: str | None, conversacion_id: str) -> str:
     if not conversacion_id:
         return "Necesito un identificador de conversación válido."
 
-    es_inicio = conversacion_id not in SESIONES
+    is_start = conversacion_id not in SESIONES
     report_action(
         "principal",
-        "Inicia atención de conversación" if es_inicio else "Continúa atención de conversación",
+        "Inicia atención de conversación" if is_start else "Continúa atención de conversación",
         f"Conversación: {conversacion_id}",
     )
 
-    # Una conversación nueva debe iniciarse sin mensaje del cliente.
-    if es_inicio and mensaje is not None and mensaje.strip():
+    # A new conversation must start without a customer message.
+    if is_start and mensaje is not None and mensaje.strip():
         return (
             "Esta conversación todavía no fue iniciada. "
             "Primero debe generarse el contacto proactivo."
         )
 
-    # Una conversación existente necesita un mensaje del cliente.
-    if not es_inicio and (mensaje is None or not mensaje.strip()):
+    # An existing conversation needs a customer message.
+    if not is_start and (mensaje is None or not mensaje.strip()):
         return "Necesito el mensaje del cliente para continuar la conversación."
 
-    parametros_servidor = crear_parametros_servidor()
+    server_params = crear_parametros_servidor()
 
-    async with create_anthropic_client() as cliente_anthropic:
-        async with Client(parametros_servidor) as cliente_mcp:
-            resultado_herramientas = await cliente_mcp.list_tools()
+    async with create_anthropic_client() as anthropic_client:
+        async with Client(server_params) as mcp_client:
+            listed_tools = await mcp_client.list_tools()
 
-            # El agente conversacional conserva las herramientas MCP; la
-            # búsqueda/revisión se delega al auxiliar mediante una herramienta
-            # interna. El auxiliar recibe solo su allowlist de lectura.
-            herramientas_auxiliares_mcp = [
-                h for h in resultado_herramientas.tools
+            # The conversational agent keeps the MCP tools; search/review
+            # is delegated to the auxiliary agent through an internal tool.
+            # The auxiliary agent only receives its read allowlist.
+            auxiliary_mcp_tools = [
+                h for h in listed_tools.tools
                 if h.name in AUXILIARY_READ_TOOLS
             ]
-            herramientas_principales = [
-                h for h in resultado_herramientas.tools
+            main_tools = [
+                h for h in listed_tools.tools
                 if h.name not in {"buscar_complementos", "buscar_sustitutos"}
             ]
-            herramientas_claude = prepare_tools(herramientas_principales)
-            herramientas_claude.append(AUXILIARY_REVIEW_TOOL)
-            if herramientas_claude:
-                herramientas_claude[-1] = {
-                    **herramientas_claude[-1],
+            claude_tools = prepare_tools(main_tools)
+            claude_tools.append(AUXILIARY_REVIEW_TOOL)
+            if claude_tools:
+                claude_tools[-1] = {
+                    **claude_tools[-1],
                     "cache_control": {"type": "ephemeral"},
                 }
 
-            nombres_disponibles = {
-                herramienta["name"] for herramienta in herramientas_claude
+            available_names = {
+                tool["name"] for tool in claude_tools
             }
 
             print("\n[HERRAMIENTAS MCP DISPONIBLES]")
-            for nombre in sorted(nombres_disponibles):
-                print(nombre)
+            for tool_name in sorted(available_names):
+                print(tool_name)
 
-            # Inicializar contexto e historial en el primer llamado.
-            if es_inicio:
-                contexto = await get_contact_context(
-                    cliente_mcp, conversacion_id
+            # Initialize context and history on the first call.
+            if is_start:
+                context = await get_contact_context(
+                    mcp_client, conversacion_id
                 )
 
-                cliente_contexto = str(contexto.get("cliente_id", "")).strip()
-                propuestas_inicio = {}
-                if cliente_contexto:
+                customer_id = str(context.get("cliente_id", "")).strip()
+                start_proposals = {}
+                if customer_id:
                     try:
-                        report_action("principal", "Consulta propuestas pendientes", f"Cliente: {cliente_contexto}")
-                        pendientes_resultado = await cliente_mcp.call_tool(
+                        report_action("principal", "Consulta propuestas pendientes", f"Cliente: {customer_id}")
+                        pending_result = await mcp_client.call_tool(
                             "obtener_propuestas_pendientes",
                             {
-                                "cliente_id": cliente_contexto,
+                                "cliente_id": customer_id,
                                 "conversacion_id": conversacion_id,
                             },
                         )
-                        pendientes_json = json.loads(resultado_mcp_a_texto(pendientes_resultado))
-                        if pendientes_json.get("ok") is True:
-                            for propuesta in pendientes_json.get("propuestas", []):
-                                pid = str(propuesta.get("propuesta_id", "")).strip()
-                                if pid:
-                                    propuestas_inicio[pid] = {
-                                        "tipo": "quitar" if propuesta.get("accion") == "quitar" else "agregar",
-                                        "sku": propuesta.get("sku"),
-                                        "cantidad": propuesta.get("cantidad"),
+                        pending_json = json.loads(resultado_mcp_a_texto(pending_result))
+                        if pending_json.get("ok") is True:
+                            for proposal in pending_json.get("propuestas", []):
+                                proposal_id = str(proposal.get("propuesta_id", "")).strip()
+                                if proposal_id:
+                                    start_proposals[proposal_id] = {
+                                        "tipo": "quitar" if proposal.get("accion") == "quitar" else "agregar",
+                                        "sku": proposal.get("sku"),
+                                        "cantidad": proposal.get("cantidad"),
                                         "estado": "pendiente",
                                         "conversacion_id": conversacion_id,
                                     }
                     except Exception as error:
                         print(f"[ADVERTENCIA] No se pudieron recuperar propuestas pendientes: {error}")
 
-                contexto["propuestas_pendientes"] = [
-                    {"propuesta_id": pid, "tipo": dato["tipo"], "sku": dato["sku"], "cantidad": dato["cantidad"]}
-                    for pid, dato in propuestas_inicio.items()
+                context["propuestas_pendientes"] = [
+                    {"propuesta_id": proposal_id, "tipo": data["tipo"], "sku": data["sku"], "cantidad": data["cantidad"]}
+                    for proposal_id, data in start_proposals.items()
                 ]
 
                 print("\n[DIAGNÓSTICO CONTEXTO DE CONTACTO]")
-                print(json.dumps(contexto, ensure_ascii=False, indent=2))
+                print(json.dumps(context, ensure_ascii=False, indent=2))
 
                 SESIONES[conversacion_id] = {
-                    "contexto": contexto,
-                    "system": build_system_with_context(contexto),
+                    "contexto": context,
+                    "system": build_system_with_context(context),
                     "messages": [],
-                    "propuestas_pendientes": propuestas_inicio,
+                    "propuestas_pendientes": start_proposals,
                     "datos_lectura": {
-                        "memoria_cliente": contexto.get("memoria_cliente"),
+                        "memoria_cliente": context.get("memoria_cliente"),
                         "carrito": None,
                     },
                 }
 
-            sesion = SESIONES[conversacion_id]
-            mensajes = sesion["messages"]
+            session = SESIONES[conversacion_id]
+            messages = session["messages"]
 
-            # Cache de lecturas válido solo para este turno. Evita reutilizar
-            # un carrito antiguo entre turnos; principal y auxiliar comparten
-            # las lecturas que se hagan a partir de aquí.
-            sesion["datos_lectura"] = {
+            # Read cache valid only for this turn. Prevents reusing an old
+            # cart across turns; the main and auxiliary agents share the
+            # reads made from here on.
+            session["datos_lectura"] = {
                 "memoria_cliente": (
-                    sesion.get("contexto", {}).get("memoria_cliente")
-                    if es_inicio else None
+                    session.get("contexto", {}).get("memoria_cliente")
+                    if is_start else None
                 ),
                 "carrito": None,
             }
 
-            trim_history(mensajes)
+            trim_history(messages)
 
-            if es_inicio:
-                # Instrucción interna para que el agente inicie el contacto.
-                mensaje_para_modelo = (
+            if is_start:
+                # Internal instruction for the agent to start the contact.
+                message_for_model = (
                     "Iniciá ahora el contacto proactivo con el cliente "
                     "utilizando el contexto del contacto actual. "
                     "Prepará la reposición o, si el producto programado "
@@ -1687,44 +1687,44 @@ async def responder(mensaje: str | None, conversacion_id: str) -> str:
                     "sin autorización explícita."
                 )
 
-                # No hay confirmación del cliente en el inicio.
-                mensaje_actual_validacion = ""
+                # There is no customer confirmation at the start.
+                current_validation_message = ""
 
             else:
-                mensaje_para_modelo = mensaje
-                mensaje_actual_validacion = mensaje
+                message_for_model = mensaje
+                current_validation_message = mensaje
 
-            mensajes.append({
+            messages.append({
                 "role": "user",
-                "content": mensaje_para_modelo,
+                "content": message_for_model,
             })
 
-            maximo_de_iteraciones = 10
+            max_iterations = 10
 
-            for _ in range(maximo_de_iteraciones):
-                respuesta = None
-                for intento_salida, limite_tokens in enumerate(
+            for _ in range(max_iterations):
+                response = None
+                for output_attempt, token_limit in enumerate(
                     (MAX_OUTPUT_TOKENS, 5000), start=1
                 ):
-                    respuesta = await cliente_anthropic.messages.create(
+                    response = await anthropic_client.messages.create(
                         model=MODEL_ID,
-                        max_tokens=limite_tokens,
+                        max_tokens=token_limit,
                         system=[{
                             "type": "text",
-                            "text": sesion["system"],
+                            "text": session["system"],
                             "cache_control": {"type": "ephemeral"},
                         }],
-                        messages=mensajes,
-                        tools=herramientas_claude,
+                        messages=messages,
+                        tools=claude_tools,
                     )
 
-                    log_api_usage(respuesta, agent='principal')
+                    log_api_usage(response, agent='principal')
                     print(
-                        f"\\n[CLAUDE] stop_reason: {respuesta.stop_reason} "
-                        f"(intento {intento_salida}, max_tokens={limite_tokens})"
+                        f"\\n[CLAUDE] stop_reason: {response.stop_reason} "
+                        f"(intento {output_attempt}, max_tokens={token_limit})"
                     )
 
-                    if respuesta.stop_reason != "max_tokens":
+                    if response.stop_reason != "max_tokens":
                         break
 
                     print(
@@ -1732,7 +1732,7 @@ async def responder(mensaje: str | None, conversacion_id: str) -> str:
                         "se reintentará una vez con un presupuesto mayor."
                     )
 
-                if respuesta is None or respuesta.stop_reason == "max_tokens":
+                if response is None or response.stop_reason == "max_tokens":
                     print(
                         "[ERROR] Claude volvió a alcanzar el límite máximo "
                         "de tokens. No se ejecutó ningún tool_use parcial."
@@ -1742,127 +1742,127 @@ async def responder(mensaje: str | None, conversacion_id: str) -> str:
                         "no se realizaron cambios en el carrito."
                     )
 
-                mensajes.append({
+                messages.append({
                     "role": "assistant",
-                    "content": content_without_thinking(respuesta),
+                    "content": content_without_thinking(response),
                 })
 
-                if respuesta.stop_reason == "end_turn":
-                    texto_final = "\n".join(
-                        bloque.text
-                        for bloque in respuesta.content
-                        if getattr(bloque, "type", None) == "text"
+                if response.stop_reason == "end_turn":
+                    final_text = "\n".join(
+                        block.text
+                        for block in response.content
+                        if getattr(block, "type", None) == "text"
                     )
 
                     report_action("principal", "Entrega respuesta al cliente", status="Turno finalizado")
-                    return texto_final or "No recibí una respuesta en texto."
+                    return final_text or "No recibí una respuesta en texto."
 
-                if respuesta.stop_reason != "tool_use":
+                if response.stop_reason != "tool_use":
                     print(
                         "[ERROR] Motivo de finalización inesperado: "
-                        f"{respuesta.stop_reason}"
+                        f"{response.stop_reason}"
                     )
                     return "No pude completar la respuesta. Intentá nuevamente."
 
-                resultados_herramientas = []
+                tool_results = []
 
-                for bloque in respuesta.content:
-                    if getattr(bloque, "type", None) != "tool_use":
+                for block in response.content:
+                    if getattr(block, "type", None) != "tool_use":
                         continue
 
-                    resultado = await run_tool(
-                        mcp_client=cliente_mcp,
-                        name=bloque.name,
-                        arguments=bloque.input,
-                        available_names=nombres_disponibles,
+                    result = await run_tool(
+                        mcp_client=mcp_client,
+                        name=block.name,
+                        arguments=block.input,
+                        available_names=available_names,
                         current_customer_id=str(
-                            sesion.get("contexto", {}).get("cliente_id", "")
+                            session.get("contexto", {}).get("cliente_id", "")
                         ),
                         current_conversation_id=conversacion_id,
-                        current_message=mensaje_actual_validacion,
-                        pending_proposals=sesion["propuestas_pendientes"],
-                        anthropic_client=cliente_anthropic,
-                        session_read_data=sesion["datos_lectura"],
-                        auxiliary_mcp_tools=herramientas_auxiliares_mcp,
+                        current_message=current_validation_message,
+                        pending_proposals=session["propuestas_pendientes"],
+                        anthropic_client=anthropic_client,
+                        session_read_data=session["datos_lectura"],
+                        auxiliary_mcp_tools=auxiliary_mcp_tools,
                     )
 
-                    resultados_herramientas.append({
+                    tool_results.append({
                         "type": "tool_result",
-                        "tool_use_id": bloque.id,
-                        "content": resultado,
+                        "tool_use_id": block.id,
+                        "content": result,
                     })
 
-                if not resultados_herramientas:
+                if not tool_results:
                     return "No pude completar la respuesta. Intentá nuevamente."
 
-                mensajes.append({
+                messages.append({
                     "role": "user",
-                    "content": resultados_herramientas,
+                    "content": tool_results,
                 })
 
         return "Se alcanzó el límite de consultas internas. Intentá nuevamente."
 
 
 # --------------------------------------------------
-# 6. Interfaz de consola
+# 6. Console interface
 # --------------------------------------------------
 
 async def main():
     print("Personal Shopper - Asistente de farmacia")
     print("Escribí 'salir' para terminar.\n")
 
-    conversacion_id = input(
+    conversation_id = input(
         "ID de conversación (por ejemplo, V03): "
     ).strip()
 
-    if not conversacion_id:
+    if not conversation_id:
         print("El ID de conversación es obligatorio.")
         return
 
     try:
-        # Iniciar el contacto proactivo.
-        print(f"\nIniciando contacto: {conversacion_id}")
+        # Start the proactive contact.
+        print(f"\nIniciando contacto: {conversation_id}")
 
-        respuesta = await responder(None, conversacion_id)
-        print(f"\nAsistente: {respuesta}\n")
+        response = await responder(None, conversation_id)
+        print(f"\nAsistente: {response}\n")
 
     except Exception:
         import traceback
         traceback.print_exc()
         return
 
-    print(f"Sesión activa: {conversacion_id}")
+    print(f"Sesión activa: {conversation_id}")
     print("Escribí 'cambiar' para seleccionar otra conversación.")
     print("Escribí 'salir' para terminar.\n")
 
     while True:
-        mensaje = input("Cliente: ").strip()
+        message = input("Cliente: ").strip()
 
-        if mensaje.lower() == "salir":
+        if message.lower() == "salir":
             print("Hasta luego.")
             break
 
-        if mensaje.lower() == "cambiar":
-            nuevo_id = input("Nuevo ID de conversación: ").strip()
+        if message.lower() == "cambiar":
+            new_id = input("Nuevo ID de conversación: ").strip()
 
-            if nuevo_id:
-                conversacion_id = nuevo_id
+            if new_id:
+                conversation_id = new_id
 
                 try:
-                    respuesta = await responder(None, conversacion_id)
-                    print(f"\nAsistente: {respuesta}\n")
+                    response = await responder(None, conversation_id)
+                    print(f"\nAsistente: {response}\n")
                 except Exception:
                     import traceback
                     traceback.print_exc()
 
             continue
 
-        if not mensaje:
+        if not message:
             continue
 
         try:
-            respuesta = await responder(mensaje, conversacion_id)
-            print(f"\nAsistente: {respuesta}\n")
+            response = await responder(message, conversation_id)
+            print(f"\nAsistente: {response}\n")
 
         except Exception:
             import traceback
