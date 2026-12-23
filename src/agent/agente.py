@@ -643,20 +643,20 @@ SESIONES: dict[str, dict] = {}
 
 
 def report_action(agent: str, action: str, detail: str = "", status: str = "") -> None:
-    """Informa en consola una acción observable del agente, sin exponer razonamiento."""
+    """Reports an observable agent action in the console, without exposing reasoning."""
     from datetime import datetime
 
-    marca_tiempo = datetime.now().strftime("%H:%M:%S")
-    encabezado = f"[{marca_tiempo}] [{agent.upper()}] {action}"
+    timestamp = datetime.now().strftime("%H:%M:%S")
+    header = f"[{timestamp}] [{agent.upper()}] {action}"
     if detail:
-        encabezado += f" | {detail}"
+        header += f" | {detail}"
     if status:
-        encabezado += f" | Estado: {status}"
-    print(f"\n{encabezado}", flush=True)
+        header += f" | Estado: {status}"
+    print(f"\n{header}", flush=True)
 
 
 def create_anthropic_client() -> AsyncAnthropic:
-    """Crea el cliente de la API de Anthropic."""
+    """Creates the Anthropic API client."""
     if not os.getenv("ANTHROPIC_API_KEY"):
         raise RuntimeError(
             "No se encontró ANTHROPIC_API_KEY. "
@@ -666,7 +666,7 @@ def create_anthropic_client() -> AsyncAnthropic:
 
 
 def crear_parametros_servidor() -> StdioServerParameters:
-    """Define cómo iniciar nuestro servidor MCP."""
+    """Defines how to start our MCP server."""
     return StdioServerParameters(
         command=str(ROOT_DIR / ".venv" / "bin" / "python"),
         args=["-m", "src.mcp_server.server"],
@@ -674,161 +674,161 @@ def crear_parametros_servidor() -> StdioServerParameters:
 
 
 # --------------------------------------------------
-# 2. Adaptación de herramientas MCP para Claude
+# 2. Adaptation of MCP tools for Claude
 # --------------------------------------------------
 
 def prepare_tools(mcp_tools: list) -> list[dict]:
-    herramientas_claude = []
+    claude_tools = []
 
-    for herramienta in mcp_tools:
-        esquema = getattr(herramienta, "inputSchema", None)
-        if esquema is None:
-            esquema = getattr(herramienta, "input_schema", None)
-        if esquema is None:
-            esquema = {"type": "object", "properties": {}}
+    for tool in mcp_tools:
+        schema = getattr(tool, "inputSchema", None)
+        if schema is None:
+            schema = getattr(tool, "input_schema", None)
+        if schema is None:
+            schema = {"type": "object", "properties": {}}
 
-        herramientas_claude.append({
-            "name": herramienta.name,
-            "description": herramienta.description or "",
-            "input_schema": esquema,
+        claude_tools.append({
+            "name": tool.name,
+            "description": tool.description or "",
+            "input_schema": schema,
         })
 
-    return herramientas_claude
+    return claude_tools
 
 
 # --------------------------------------------------
-# 3. Ejecución y normalización de herramientas MCP
+# 3. Execution and normalization of MCP tools
 # --------------------------------------------------
 
 def resultado_mcp_a_texto(resultado) -> str:
-    """Convierte el contenido de una respuesta MCP a texto."""
-    partes = []
+    """Converts the content of an MCP response to text."""
+    parts = []
 
-    for contenido in getattr(resultado, "content", []) or []:
-        texto = getattr(contenido, "text", None)
-        partes.append(texto if texto is not None else str(contenido))
+    for content in getattr(resultado, "content", []) or []:
+        text = getattr(content, "text", None)
+        parts.append(text if text is not None else str(content))
 
-    if partes:
-        return "\n".join(partes)
+    if parts:
+        return "\n".join(parts)
 
-    contenido_estructurado = getattr(resultado, "structuredContent", None)
-    if contenido_estructurado is not None:
-        return json.dumps(contenido_estructurado, ensure_ascii=False)
+    structured_content = getattr(resultado, "structuredContent", None)
+    if structured_content is not None:
+        return json.dumps(structured_content, ensure_ascii=False)
 
     return "{}"
 
 
 
 def extract_json_object(text: str) -> dict:
-    """Extrae un objeto JSON aunque venga rodeado de Markdown o texto breve."""
+    """Extracts a JSON object even when it is wrapped in Markdown or brief text."""
     if not isinstance(text, str) or not text.strip():
         raise ValueError("La respuesta está vacía.")
-    limpio = text.strip()
-    limpio = re.sub(r"^```(?:json)?\s*", "", limpio, flags=re.IGNORECASE)
-    limpio = re.sub(r"\s*```$", "", limpio)
+    cleaned = text.strip()
+    cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s*```$", "", cleaned)
     try:
-        datos = json.loads(limpio)
-        if isinstance(datos, dict):
-            return datos
+        data = json.loads(cleaned)
+        if isinstance(data, dict):
+            return data
     except json.JSONDecodeError:
         pass
     decoder = json.JSONDecoder()
-    for indice, caracter in enumerate(limpio):
-        if caracter == "{":
+    for index, character in enumerate(cleaned):
+        if character == "{":
             try:
-                datos, _ = decoder.raw_decode(limpio[indice:])
-                if isinstance(datos, dict):
-                    return datos
+                data, _ = decoder.raw_decode(cleaned[index:])
+                if isinstance(data, dict):
+                    return data
             except json.JSONDecodeError:
                 continue
     raise ValueError("No se encontró un objeto JSON válido.")
 
 
 def validate_auxiliary_response(data, search_type, original_sku, real_candidate_skus, candidate_rows=None):
-    """Valida la salida del auxiliar contra los candidatos devueltos por MCP."""
+    """Validates the auxiliary's output against the candidates returned by MCP."""
     if not isinstance(data, dict):
         raise ValueError("La respuesta del auxiliar no es un objeto.")
     if data.get("tipo_busqueda") != search_type:
         raise ValueError("El tipo de búsqueda devuelto no coincide con la solicitud.")
     if str(data.get("sku_original", "")).strip() != str(original_sku).strip():
         raise ValueError("El SKU original devuelto no coincide con la solicitud.")
-    resultado = data.get("resultado")
-    if resultado not in {"candidato_valido", "sin_candidato_valido"}:
+    result = data.get("resultado")
+    if result not in {"candidato_valido", "sin_candidato_valido"}:
         raise ValueError("El auxiliar devolvió un resultado desconocido.")
-    evaluados = data.get("candidatos_evaluados")
-    if not isinstance(evaluados, list):
+    evaluated = data.get("candidatos_evaluados")
+    if not isinstance(evaluated, list):
         raise ValueError("La lista de candidatos evaluados no tiene el formato esperado.")
-    skus_evaluados = set()
-    for candidato in evaluados:
-        if not isinstance(candidato, dict):
+    evaluated_skus = set()
+    for candidate in evaluated:
+        if not isinstance(candidate, dict):
             raise ValueError("Hay un candidato evaluado con formato inválido.")
-        sku = str(candidato.get("sku", "")).strip()
+        sku = str(candidate.get("sku", "")).strip()
         if not sku or sku not in real_candidate_skus:
             raise ValueError("El auxiliar incluyó un SKU que no vino de la búsqueda MCP.")
-        if candidato.get("estado") not in {"valido", "descartado"}:
+        if candidate.get("estado") not in {"valido", "descartado"}:
             raise ValueError("Un candidato tiene un estado inválido.")
-        skus_evaluados.add(sku)
-    if len(skus_evaluados) != len(evaluados):
+        evaluated_skus.add(sku)
+    if len(evaluated_skus) != len(evaluated):
         raise ValueError("La respuesta contiene SKU evaluados duplicados.")
-    if skus_evaluados != set(real_candidate_skus):
-        faltantes = sorted(set(real_candidate_skus) - skus_evaluados)
+    if evaluated_skus != set(real_candidate_skus):
+        missing = sorted(set(real_candidate_skus) - evaluated_skus)
         raise ValueError(
             "El auxiliar no evaluó todos los candidatos devueltos por MCP. "
-            f"Faltantes: {faltantes}"
+            f"Faltantes: {missing}"
         )
 
-    recomendado = data.get("sku_recomendado")
-    if resultado == "sin_candidato_valido":
-        if recomendado not in (None, ""):
+    recommended = data.get("sku_recomendado")
+    if result == "sin_candidato_valido":
+        if recommended not in (None, ""):
             raise ValueError("Se indicó un SKU recomendado pese a declarar que no hay candidato válido.")
-        recomendado = None
+        recommended = None
     else:
-        recomendado = str(recomendado or "").strip()
-        if not recomendado or recomendado not in real_candidate_skus:
+        recommended = str(recommended or "").strip()
+        if not recommended or recommended not in real_candidate_skus:
             raise ValueError("El SKU recomendado no pertenece a los candidatos devueltos por MCP.")
-        if recomendado not in skus_evaluados:
+        if recommended not in evaluated_skus:
             raise ValueError("El SKU recomendado no figura entre los candidatos evaluados.")
-        if not any(str(c.get("sku", "")).strip() == recomendado and c.get("estado") == "valido" for c in evaluados):
+        if not any(str(c.get("sku", "")).strip() == recommended and c.get("estado") == "valido" for c in evaluated):
             raise ValueError("El SKU recomendado no está marcado como válido.")
-    candidatos_por_sku = {
-        str(fila.get("sku_candidato") or fila.get("sku") or "").strip(): fila
-        for fila in (candidate_rows or [])
-        if isinstance(fila, dict)
+    candidates_by_sku = {
+        str(row.get("sku_candidato") or row.get("sku") or "").strip(): row
+        for row in (candidate_rows or [])
+        if isinstance(row, dict)
     }
     return {
         "ok": True,
         "tipo_busqueda": search_type,
         "sku_original": str(original_sku).strip(),
-        "resultado": resultado,
-        "sku_recomendado": recomendado,
-        "producto_recomendado": candidatos_por_sku.get(recomendado) if recomendado else None,
+        "resultado": result,
+        "sku_recomendado": recommended,
+        "producto_recomendado": candidates_by_sku.get(recommended) if recommended else None,
         "motivo": str(data.get("motivo", "")),
-        "candidatos_evaluados": evaluados,
+        "candidatos_evaluados": evaluated,
     }
 
 #########################################
 
 
 def is_explicit_confirmation(text: str) -> bool:
-    """Valida una confirmación explícita del cliente."""
+    """Validates an explicit customer confirmation."""
 
     import re
     import unicodedata
 
-    t = text.lower().strip()
+    normalized = text.lower().strip()
 
-    # Normalizar acentos.
-    t = "".join(
-        caracter
-        for caracter in unicodedata.normalize("NFD", t)
-        if unicodedata.category(caracter) != "Mn"
+    # Normalize accents.
+    normalized = "".join(
+        character
+        for character in unicodedata.normalize("NFD", normalized)
+        if unicodedata.category(character) != "Mn"
     )
 
-    # Normalizar espacios y puntuación.
-    t = re.sub(r"[.,!?;:]+", " ", t)
-    t = re.sub(r"\s+", " ", t).strip()
+    # Normalize spaces and punctuation.
+    normalized = re.sub(r"[.,!?;:]+", " ", normalized)
+    normalized = re.sub(r"\s+", " ", normalized).strip()
 
-    patrones_directos = (
+    direct_patterns = (
         r"^(si|dale|confirmo|confirmado)$",
         r"^(agregalo|agregala|agrega|anadilo|anadila|anade|"
         r"sumalo|sumala|suma|incorporalo|incorporal[a]?|"
@@ -836,7 +836,7 @@ def is_explicit_confirmation(text: str) -> bool:
         r"enviamelo|enviamela|pasamelo|pasamela)$",
         r"^(sacalo|sacala|quit[a]?lo|quit[a]?la|eliminalo|eliminala)$",
 
-        # Aceptaciones contextuales de una propuesta concreta.
+        # Contextual acceptances of a concrete proposal.
         r"^(dale|si|bueno|perfecto|vamos),?\s+"
         r"(a\s+)?(probar|probemos|vamos)\s+(con\s+)?"
         r"(ese|esa|este|esta|el|la|lo)$",
@@ -844,36 +844,36 @@ def is_explicit_confirmation(text: str) -> bool:
     )
 
 
-    if any(re.fullmatch(p, t) for p in patrones_directos):
+    if any(re.fullmatch(pattern, normalized) for pattern in direct_patterns):
         return True
 
-    patrones = (
-        # Afirmación seguida de una acción concreta.
+    patterns = (
+        # Affirmation followed by a concrete action.
         r"\b(si|confirmo|confirmado|dale|perfecto)\b.*"
         r"\b(agrega|agregalo|agregala|anadi|anadilo|anadila|"
         r"suma|sumalo|sumala|incorpora|incorporal[o]?|"
         r"mandamelo|mandamela|mandame\s+(ese|esa)|"
         r"enviamelo|enviamela|pasamelo|pasamela)\b",
 
-        # Acción concreta.
+        # Concrete action.
         r"\b(agrega|agregalo|agregala|anadi|anadilo|anadila|"
         r"suma|sumalo|sumala|incorpora|incorporal[o]?|"
         r"mandamelo|mandamela|mandame\s+(ese|esa)|"
         r"enviamelo|enviamela|pasamelo|pasamela)\b",
 
-        # Aceptación contextual de la propuesta anterior.
+        # Contextual acceptance of the previous proposal.
         r"^(dale|si|bueno|perfecto|vamos)\s+"
         r"(a\s+)?(probar|probemos)\s+(con\s+)?"
         r"(ese|esa|este|esta|el|la|lo)$",
 
         r"^(me parece bien|estoy de acuerdo)$",
 
-        # Confirmación de una operación de quitar.
+        # Confirmation of a remove operation.
         r"\b(si|dale|confirmo|confirmado)\b.*"
         r"\b(quit[a]?lo|quit[a]?la|sacalo|sacala|eliminalo|eliminala)\b",
     )
 
-    return any(re.search(p, t) for p in patrones)
+    return any(re.search(pattern, normalized) for pattern in patterns)
 
 
 
@@ -885,7 +885,7 @@ async def run_auxiliary_review(
     original_sku: str, current_customer_id: str, customer_data: dict | None = None,
     auxiliary_mcp_tools: list | None = None,
 ) -> str:
-    """Busca y evalúa candidatos con herramientas MCP de solo lectura."""
+    """Searches and evaluates candidates using read-only MCP tools."""
     report_action(
         "auxiliar",
         "Inicia revisión de candidatos",
@@ -895,28 +895,28 @@ async def run_auxiliary_review(
         report_action("auxiliar", "Revisión cancelada", "Tipo de búsqueda inválido", "Error")
         return json.dumps({"ok": False, "error": "Tipo de búsqueda inválido."}, ensure_ascii=False)
 
-    # Mantener la misma referencia para que las lecturas hechas por el
-    # auxiliar queden disponibles para el agente principal durante este turno.
+    # Keep the same reference so the reads made by the auxiliary remain
+    # available to the main agent during this turn.
     customer_data = customer_data if isinstance(customer_data, dict) else {}
     if customer_data.get("memoria_cliente") is None:
         try:
             report_action("auxiliar", "Consulta memoria del cliente", f"Cliente: {current_customer_id}")
-            r_memoria = await mcp_client.call_tool(
+            memory_result = await mcp_client.call_tool(
                 "obtener_memoria_cliente", {"cliente_id": current_customer_id}
             )
-            if not getattr(r_memoria, "is_error", False):
-                customer_data["memoria_cliente"] = json.loads(resultado_mcp_a_texto(r_memoria))
+            if not getattr(memory_result, "is_error", False):
+                customer_data["memoria_cliente"] = json.loads(resultado_mcp_a_texto(memory_result))
         except Exception:
             customer_data["memoria_cliente"] = None
 
     if customer_data.get("carrito") is None:
         try:
             report_action("auxiliar", "Consulta carrito", f"Cliente: {current_customer_id}")
-            r_carrito = await mcp_client.call_tool(
+            cart_result = await mcp_client.call_tool(
                 "ver_carrito", {"cliente_id": current_customer_id}
             )
-            if not getattr(r_carrito, "is_error", False):
-                customer_data["carrito"] = json.loads(resultado_mcp_a_texto(r_carrito))
+            if not getattr(cart_result, "is_error", False):
+                customer_data["carrito"] = json.loads(resultado_mcp_a_texto(cart_result))
         except Exception:
             customer_data["carrito"] = None
 
@@ -950,20 +950,20 @@ async def run_auxiliary_review(
 
     ####################################
 
-    # Reutilizar el inventario MCP obtenido por responder(). Solo se consulta
-    # list_tools como fallback para llamadas independientes a esta función.
+    # Reuse the MCP inventory obtained by responder(). list_tools is only
+    # queried as a fallback for independent calls to this function.
     if auxiliary_mcp_tools is None:
-        herramientas_mcp = await mcp_client.list_tools()
-        herramientas_lectura = [
-            h for h in herramientas_mcp.tools
-            if h.name in AUXILIARY_READ_TOOLS
+        mcp_tools = await mcp_client.list_tools()
+        read_tools = [
+            tool for tool in mcp_tools.tools
+            if tool.name in AUXILIARY_READ_TOOLS
         ]
     else:
-        herramientas_lectura = list(auxiliary_mcp_tools)
-    nombres_lectura = {h.name for h in herramientas_lectura}
-    herramientas_claude = prepare_tools(herramientas_lectura)
-    herramienta_busqueda = "buscar_complementos" if search_type == "complemento" else "buscar_sustitutos"
-    mensajes = [{
+        read_tools = list(auxiliary_mcp_tools)
+    read_tool_names = {tool.name for tool in read_tools}
+    claude_tools = prepare_tools(read_tools)
+    search_tool = "buscar_complementos" if search_type == "complemento" else "buscar_sustitutos"
+    messages = [{
         "role": "user",
         "content": json.dumps({
             "tipo_busqueda": search_type,
@@ -978,20 +978,20 @@ async def run_auxiliary_review(
             ),
         }, ensure_ascii=False),
     }]
-    busqueda_ejecutada = False
-    skus_reales: set[str] = set()
-    filas_candidatos: list[dict] = []
+    search_executed = False
+    real_skus: set[str] = set()
+    candidate_rows: list[dict] = []
 
-    # La memoria y el carrito ya vienen precargados; solo hace falta una búsqueda y la respuesta final.
+    # The memory and cart are already preloaded; only one search and the final response are needed.
     for _ in range(3):
-        herramientas_auxiliares_cache = [dict(h) for h in herramientas_claude]
-        if herramientas_auxiliares_cache:
-            herramientas_auxiliares_cache[-1] = {
-                **herramientas_auxiliares_cache[-1],
+        auxiliary_tools_cache = [dict(tool) for tool in claude_tools]
+        if auxiliary_tools_cache:
+            auxiliary_tools_cache[-1] = {
+                **auxiliary_tools_cache[-1],
                 "cache_control": {"type": "ephemeral"},
             }
-        report_action("auxiliar", "Analiza candidatos", f"Búsqueda solicitada: {herramienta_busqueda}")
-        respuesta = await anthropic_client.messages.create(
+        report_action("auxiliar", "Analiza candidatos", f"Búsqueda solicitada: {search_tool}")
+        response = await anthropic_client.messages.create(
             model=MODEL_ID,
             max_tokens=2500,
             system=[{
@@ -999,42 +999,42 @@ async def run_auxiliary_review(
                 "text": AUXILIARY_PROMPT,
                 "cache_control": {"type": "ephemeral"},
             }],
-            messages=mensajes,
-            tools=herramientas_auxiliares_cache,
+            messages=messages,
+            tools=auxiliary_tools_cache,
         )
-        log_api_usage(respuesta, agent='auxiliar')
-        if respuesta.stop_reason == "max_tokens":
+        log_api_usage(response, agent='auxiliar')
+        if response.stop_reason == "max_tokens":
             return json.dumps({"ok": False, "error": "La revisión auxiliar superó el límite de salida; no se emitió una recomendación."}, ensure_ascii=False)
 
-        mensajes.append({"role": "assistant", "content": content_without_thinking(respuesta)})
-        if respuesta.stop_reason == "end_turn":
-            texto = "\\n".join(
-                b.text for b in respuesta.content if getattr(b, "type", None) == "text"
+        messages.append({"role": "assistant", "content": content_without_thinking(response)})
+        if response.stop_reason == "end_turn":
+            text = "\\n".join(
+                b.text for b in response.content if getattr(b, "type", None) == "text"
             )
             try:
-                if not busqueda_ejecutada:
+                if not search_executed:
                     raise ValueError("El auxiliar no ejecutó la búsqueda MCP requerida.")
-                datos = extract_json_object(texto)
-                salida = validate_auxiliary_response(datos, search_type, original_sku, skus_reales, filas_candidatos)
-                if salida.get("resultado") == "candidato_valido":
+                data = extract_json_object(text)
+                output = validate_auxiliary_response(data, search_type, original_sku, real_skus, candidate_rows)
+                if output.get("resultado") == "candidato_valido":
                     report_action(
                         "auxiliar",
                         "Finaliza evaluación",
-                        f"Evaluó {len(filas_candidatos)} candidatos | SKU recomendado: {salida.get('sku_recomendado')} | Motivo: {salida.get('motivo', '')}",
+                        f"Evaluó {len(candidate_rows)} candidatos | SKU recomendado: {output.get('sku_recomendado')} | Motivo: {output.get('motivo', '')}",
                         "Candidato válido",
                     )
                 else:
                     report_action(
                         "auxiliar",
                         "Finaliza evaluación",
-                        f"Evaluó {len(filas_candidatos)} candidatos | Motivo: {salida.get('motivo', '')}",
+                        f"Evaluó {len(candidate_rows)} candidatos | Motivo: {output.get('motivo', '')}",
                         "Sin candidato válido",
                     )
 
                 ##############################
                 print("\n[RESPUESTA VALIDADA DEL AUXILIAR]")
                 print(json.dumps(
-                    salida,
+                    output,
                     ensure_ascii=False,
                     indent=2
                 ))
@@ -1044,117 +1044,117 @@ async def run_auxiliary_review(
                 ###############################
             except (TypeError, ValueError, json.JSONDecodeError) as error:
                 return json.dumps({"ok": False, "error": f"La respuesta del auxiliar no superó la validación: {error}"}, ensure_ascii=False)
-            return json.dumps(salida, ensure_ascii=False)
+            return json.dumps(output, ensure_ascii=False)
 
-        if respuesta.stop_reason != "tool_use":
-            return json.dumps({"ok": False, "error": f"Finalización inesperada: {respuesta.stop_reason}."}, ensure_ascii=False)
+        if response.stop_reason != "tool_use":
+            return json.dumps({"ok": False, "error": f"Finalización inesperada: {response.stop_reason}."}, ensure_ascii=False)
 
-        resultados = []
-        for bloque in respuesta.content:
-            if getattr(bloque, "type", None) != "tool_use":
+        results = []
+        for block in response.content:
+            if getattr(block, "type", None) != "tool_use":
                 continue
-            if bloque.name not in nombres_lectura:
-                return json.dumps({"ok": False, "error": f"Herramienta no permitida: {bloque.name}"}, ensure_ascii=False)
-            if bloque.name != herramienta_busqueda:
+            if block.name not in read_tool_names:
+                return json.dumps({"ok": False, "error": f"Herramienta no permitida: {block.name}"}, ensure_ascii=False)
+            if block.name != search_tool:
                 return json.dumps({"ok": False, "error": "El auxiliar intentó ejecutar una búsqueda distinta de la solicitada."}, ensure_ascii=False)
-            if busqueda_ejecutada:
+            if search_executed:
                 return json.dumps({"ok": False, "error": "El auxiliar intentó repetir la búsqueda de candidatos."}, ensure_ascii=False)
 
-            argumentos = dict(bloque.input or {})
-            if bloque.name in {"buscar_complementos", "ver_carrito", "obtener_memoria_cliente"}:
-                argumentos["cliente_id"] = current_customer_id
+            arguments = dict(block.input or {})
+            if block.name in {"buscar_complementos", "ver_carrito", "obtener_memoria_cliente"}:
+                arguments["cliente_id"] = current_customer_id
             try:
                 report_action(
                     "auxiliar",
                     "Ejecuta búsqueda de candidatos",
-                    f"Herramienta: {bloque.name} | SKU original: {original_sku}",
+                    f"Herramienta: {block.name} | SKU original: {original_sku}",
                 )
-                resultado_mcp = await mcp_client.call_tool(bloque.name, argumentos)
-                texto_resultado = resultado_mcp_a_texto(resultado_mcp)
-                if getattr(resultado_mcp, "is_error", False):
-                    return json.dumps({"ok": False, "error": f"Falló {bloque.name}: {texto_resultado}"}, ensure_ascii=False)
+                mcp_result = await mcp_client.call_tool(block.name, arguments)
+                result_text = resultado_mcp_a_texto(mcp_result)
+                if getattr(mcp_result, "is_error", False):
+                    return json.dumps({"ok": False, "error": f"Falló {block.name}: {result_text}"}, ensure_ascii=False)
 
 
                 #####################################
-                if bloque.name == herramienta_busqueda:
-                    datos_busqueda = extract_json_object(texto_resultado)
+                if block.name == search_tool:
+                    search_data = extract_json_object(result_text)
 
-                    filas = datos_busqueda.get("candidatos", [])
+                    rows = search_data.get("candidatos", [])
 
-                    if not isinstance(filas, list):
+                    if not isinstance(rows, list):
                         raise ValueError("La búsqueda no devolvió una lista.")
 
-                    # Recuperar los datos del producto original en búsquedas de sustitutos.
-                    producto_original = datos_busqueda.get("producto_original")
+                    # Retrieve the original product's data for substitute searches.
+                    original_product = search_data.get("producto_original")
 
                     if search_type == "sustituto":
-                        if not isinstance(producto_original, dict):
+                        if not isinstance(original_product, dict):
                             raise ValueError(
                                 "La búsqueda de sustitutos no devolvió los datos "
                                 "del producto original."
                             )
 
                     skus = {
-                        str(f.get("sku_candidato") or f.get("sku") or "").strip()
-                        for f in filas
-                        if isinstance(f, dict)
+                        str(row.get("sku_candidato") or row.get("sku") or "").strip()
+                        for row in rows
+                        if isinstance(row, dict)
                     }
 
                     skus.discard("")
 
-                    if len(skus) != len(filas):
+                    if len(skus) != len(rows):
                         raise ValueError(
                             "Hay candidatos sin SKU o con SKU duplicado."
                         )
 
-                    skus_reales = skus
-                    filas_candidatos = filas
-                    busqueda_ejecutada = True
+                    real_skus = skus
+                    candidate_rows = rows
+                    search_executed = True
                     report_action(
                         "auxiliar",
                         "Recibe candidatos de la búsqueda",
-                        f"Cantidad: {len(filas_candidatos)}",
+                        f"Cantidad: {len(candidate_rows)}",
                         "Búsqueda exitosa",
                     )
 
-                    # Conservar producto_original para que Claude pueda comparar
-                    # las características del original con las de cada candidato.
-                    respuesta_busqueda = {
-                        "cantidad_candidatos": len(filas),
-                        "candidatos": filas,
+                    # Keep original_product so Claude can compare the original's
+                    # characteristics with those of each candidate.
+                    search_response = {
+                        "cantidad_candidatos": len(rows),
+                        "candidatos": rows,
                     }
 
                     if search_type == "sustituto":
-                        respuesta_busqueda["producto_original"] = producto_original
+                        search_response["producto_original"] = original_product
 
 
 
-                    # DEBUG: verificar qué información se envía al auxiliar.
+                    # DEBUG: check what information is sent to the auxiliary.
                     print("\n[RESPUESTA DE BÚSQUEDA ENVIADA AL AUXILIAR]")
                     print(json.dumps(
-                        respuesta_busqueda,
+                        search_response,
                         ensure_ascii=False,
                         indent=2
                     ))
                     print("============================================\n")
 
-                    texto_resultado = json.dumps(
-                        respuesta_busqueda,
+                    result_text = json.dumps(
+                        search_response,
                         ensure_ascii=False
                     )
                 #####################################
 
 
-                resultados.append({
-                    "type": "tool_result", "tool_use_id": bloque.id,
-                    "content": texto_resultado,
+                results.append({
+                    "type": "tool_result", "tool_use_id": block.id,
+                    "content": result_text,
                 })
             except Exception as error:
-                return json.dumps({"ok": False, "error": f"Falló la consulta {bloque.name}: {error}"}, ensure_ascii=False)
+                return json.dumps({"ok": False, "error": f"Falló la consulta {block.name}: {error}"}, ensure_ascii=False)
 
-        if not resultados:
+        if not results:
             return json.dumps({"ok": False, "error": "El auxiliar no produjo resultados de herramientas."}, ensure_ascii=False)
-        mensajes.append({"role": "user", "content": resultados})
+        messages.append({"role": "user", "content": results})
 
     return json.dumps({"ok": False, "error": "El auxiliar alcanzó el límite de consultas sin completar la revisión."}, ensure_ascii=False)
 
