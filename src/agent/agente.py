@@ -17,17 +17,17 @@ ROOT_DIR = Path(__file__).resolve().parents[2]
 load_dotenv(ROOT_DIR / ".env")
 
 MODEL_ID = "claude-haiku-5-5"
-MAX_TOKENS_SALIDA = 3000
-MAX_MENSAJES_HISTORIAL = 8
+MAX_OUTPUT_TOKENS = 3000
+MAX_HISTORY_MESSAGES = 8
 
 # El auxiliar solo puede consultar datos. La lista se aplica tanto al esquema
 # que recibe el modelo como al ejecutor que realiza las llamadas MCP.
-HERRAMIENTAS_AUXILIARES_LECTURA = {
+AUXILIARY_READ_TOOLS = {
     "buscar_complementos",
     "buscar_sustitutos",
 }
 
-HERRAMIENTA_REVISION_AUXILIAR = {
+AUXILIARY_REVIEW_TOOL = {
     "name": "revisar_candidatos",
     "description": (
         "Solicita al agente auxiliar que busque y revise candidatos de "
@@ -53,7 +53,7 @@ HERRAMIENTA_REVISION_AUXILIAR = {
 
 
 ###########################
-PROMPT_AUXILIAR = """
+AUXILIARY_PROMPT = """
 Sos un revisor interno; no hablás con el cliente y no modificás datos.
 
 CONTEXTO:
@@ -642,20 +642,20 @@ MEMORIA Y PERSONALIZACIÓN:
 SESIONES: dict[str, dict] = {}
 
 
-def informar_accion(agente: str, accion: str, detalle: str = "", estado: str = "") -> None:
+def report_action(agent: str, action: str, detail: str = "", status: str = "") -> None:
     """Informa en consola una acción observable del agente, sin exponer razonamiento."""
     from datetime import datetime
 
     marca_tiempo = datetime.now().strftime("%H:%M:%S")
-    encabezado = f"[{marca_tiempo}] [{agente.upper()}] {accion}"
-    if detalle:
-        encabezado += f" | {detalle}"
-    if estado:
-        encabezado += f" | Estado: {estado}"
+    encabezado = f"[{marca_tiempo}] [{agent.upper()}] {action}"
+    if detail:
+        encabezado += f" | {detail}"
+    if status:
+        encabezado += f" | Estado: {status}"
     print(f"\n{encabezado}", flush=True)
 
 
-def crear_cliente_anthropic() -> AsyncAnthropic:
+def create_anthropic_client() -> AsyncAnthropic:
     """Crea el cliente de la API de Anthropic."""
     if not os.getenv("ANTHROPIC_API_KEY"):
         raise RuntimeError(
@@ -677,10 +677,10 @@ def crear_parametros_servidor() -> StdioServerParameters:
 # 2. Adaptación de herramientas MCP para Claude
 # --------------------------------------------------
 
-def preparar_herramientas(herramientas_mcp: list) -> list[dict]:
+def prepare_tools(mcp_tools: list) -> list[dict]:
     herramientas_claude = []
 
-    for herramienta in herramientas_mcp:
+    for herramienta in mcp_tools:
         esquema = getattr(herramienta, "inputSchema", None)
         if esquema is None:
             esquema = getattr(herramienta, "input_schema", None)
@@ -719,11 +719,11 @@ def resultado_mcp_a_texto(resultado) -> str:
 
 
 
-def extraer_json_objeto(texto: str) -> dict:
+def extract_json_object(text: str) -> dict:
     """Extrae un objeto JSON aunque venga rodeado de Markdown o texto breve."""
-    if not isinstance(texto, str) or not texto.strip():
+    if not isinstance(text, str) or not text.strip():
         raise ValueError("La respuesta está vacía.")
-    limpio = texto.strip()
+    limpio = text.strip()
     limpio = re.sub(r"^```(?:json)?\s*", "", limpio, flags=re.IGNORECASE)
     limpio = re.sub(r"\s*```$", "", limpio)
     try:
@@ -744,18 +744,18 @@ def extraer_json_objeto(texto: str) -> dict:
     raise ValueError("No se encontró un objeto JSON válido.")
 
 
-def validar_respuesta_auxiliar(datos, tipo_busqueda, sku_original, skus_candidatos_reales, filas_candidatos=None):
+def validate_auxiliary_response(data, search_type, original_sku, real_candidate_skus, candidate_rows=None):
     """Valida la salida del auxiliar contra los candidatos devueltos por MCP."""
-    if not isinstance(datos, dict):
+    if not isinstance(data, dict):
         raise ValueError("La respuesta del auxiliar no es un objeto.")
-    if datos.get("tipo_busqueda") != tipo_busqueda:
+    if data.get("tipo_busqueda") != search_type:
         raise ValueError("El tipo de búsqueda devuelto no coincide con la solicitud.")
-    if str(datos.get("sku_original", "")).strip() != str(sku_original).strip():
+    if str(data.get("sku_original", "")).strip() != str(original_sku).strip():
         raise ValueError("El SKU original devuelto no coincide con la solicitud.")
-    resultado = datos.get("resultado")
+    resultado = data.get("resultado")
     if resultado not in {"candidato_valido", "sin_candidato_valido"}:
         raise ValueError("El auxiliar devolvió un resultado desconocido.")
-    evaluados = datos.get("candidatos_evaluados")
+    evaluados = data.get("candidatos_evaluados")
     if not isinstance(evaluados, list):
         raise ValueError("La lista de candidatos evaluados no tiene el formato esperado.")
     skus_evaluados = set()
@@ -763,28 +763,28 @@ def validar_respuesta_auxiliar(datos, tipo_busqueda, sku_original, skus_candidat
         if not isinstance(candidato, dict):
             raise ValueError("Hay un candidato evaluado con formato inválido.")
         sku = str(candidato.get("sku", "")).strip()
-        if not sku or sku not in skus_candidatos_reales:
+        if not sku or sku not in real_candidate_skus:
             raise ValueError("El auxiliar incluyó un SKU que no vino de la búsqueda MCP.")
         if candidato.get("estado") not in {"valido", "descartado"}:
             raise ValueError("Un candidato tiene un estado inválido.")
         skus_evaluados.add(sku)
     if len(skus_evaluados) != len(evaluados):
         raise ValueError("La respuesta contiene SKU evaluados duplicados.")
-    if skus_evaluados != set(skus_candidatos_reales):
-        faltantes = sorted(set(skus_candidatos_reales) - skus_evaluados)
+    if skus_evaluados != set(real_candidate_skus):
+        faltantes = sorted(set(real_candidate_skus) - skus_evaluados)
         raise ValueError(
             "El auxiliar no evaluó todos los candidatos devueltos por MCP. "
             f"Faltantes: {faltantes}"
         )
 
-    recomendado = datos.get("sku_recomendado")
+    recomendado = data.get("sku_recomendado")
     if resultado == "sin_candidato_valido":
         if recomendado not in (None, ""):
             raise ValueError("Se indicó un SKU recomendado pese a declarar que no hay candidato válido.")
         recomendado = None
     else:
         recomendado = str(recomendado or "").strip()
-        if not recomendado or recomendado not in skus_candidatos_reales:
+        if not recomendado or recomendado not in real_candidate_skus:
             raise ValueError("El SKU recomendado no pertenece a los candidatos devueltos por MCP.")
         if recomendado not in skus_evaluados:
             raise ValueError("El SKU recomendado no figura entre los candidatos evaluados.")
@@ -792,30 +792,30 @@ def validar_respuesta_auxiliar(datos, tipo_busqueda, sku_original, skus_candidat
             raise ValueError("El SKU recomendado no está marcado como válido.")
     candidatos_por_sku = {
         str(fila.get("sku_candidato") or fila.get("sku") or "").strip(): fila
-        for fila in (filas_candidatos or [])
+        for fila in (candidate_rows or [])
         if isinstance(fila, dict)
     }
     return {
         "ok": True,
-        "tipo_busqueda": tipo_busqueda,
-        "sku_original": str(sku_original).strip(),
+        "tipo_busqueda": search_type,
+        "sku_original": str(original_sku).strip(),
         "resultado": resultado,
         "sku_recomendado": recomendado,
         "producto_recomendado": candidatos_por_sku.get(recomendado) if recomendado else None,
-        "motivo": str(datos.get("motivo", "")),
+        "motivo": str(data.get("motivo", "")),
         "candidatos_evaluados": evaluados,
     }
 
 #########################################
 
 
-def confirmacion_explicita(texto: str) -> bool:
+def is_explicit_confirmation(text: str) -> bool:
     """Valida una confirmación explícita del cliente."""
 
     import re
     import unicodedata
 
-    t = texto.lower().strip()
+    t = text.lower().strip()
 
     # Normalizar acentos.
     t = "".join(
@@ -880,48 +880,48 @@ def confirmacion_explicita(texto: str) -> bool:
 #####################################################
 
 
-async def ejecutar_revision_auxiliar(
-    cliente_anthropic, cliente_mcp, tipo_busqueda: str,
-    sku_original: str, cliente_id_actual: str, datos_cliente: dict | None = None,
-    herramientas_auxiliares_mcp: list | None = None,
+async def run_auxiliary_review(
+    anthropic_client, mcp_client, search_type: str,
+    original_sku: str, current_customer_id: str, customer_data: dict | None = None,
+    auxiliary_mcp_tools: list | None = None,
 ) -> str:
     """Busca y evalúa candidatos con herramientas MCP de solo lectura."""
-    informar_accion(
+    report_action(
         "auxiliar",
         "Inicia revisión de candidatos",
-        f"Tipo: {tipo_busqueda} | SKU original: {sku_original} | Cliente: {cliente_id_actual}",
+        f"Tipo: {search_type} | SKU original: {original_sku} | Cliente: {current_customer_id}",
     )
-    if tipo_busqueda not in {"complemento", "sustituto"}:
-        informar_accion("auxiliar", "Revisión cancelada", "Tipo de búsqueda inválido", "Error")
+    if search_type not in {"complemento", "sustituto"}:
+        report_action("auxiliar", "Revisión cancelada", "Tipo de búsqueda inválido", "Error")
         return json.dumps({"ok": False, "error": "Tipo de búsqueda inválido."}, ensure_ascii=False)
 
     # Mantener la misma referencia para que las lecturas hechas por el
     # auxiliar queden disponibles para el agente principal durante este turno.
-    datos_cliente = datos_cliente if isinstance(datos_cliente, dict) else {}
-    if datos_cliente.get("memoria_cliente") is None:
+    customer_data = customer_data if isinstance(customer_data, dict) else {}
+    if customer_data.get("memoria_cliente") is None:
         try:
-            informar_accion("auxiliar", "Consulta memoria del cliente", f"Cliente: {cliente_id_actual}")
-            r_memoria = await cliente_mcp.call_tool(
-                "obtener_memoria_cliente", {"cliente_id": cliente_id_actual}
+            report_action("auxiliar", "Consulta memoria del cliente", f"Cliente: {current_customer_id}")
+            r_memoria = await mcp_client.call_tool(
+                "obtener_memoria_cliente", {"cliente_id": current_customer_id}
             )
             if not getattr(r_memoria, "is_error", False):
-                datos_cliente["memoria_cliente"] = json.loads(resultado_mcp_a_texto(r_memoria))
+                customer_data["memoria_cliente"] = json.loads(resultado_mcp_a_texto(r_memoria))
         except Exception:
-            datos_cliente["memoria_cliente"] = None
+            customer_data["memoria_cliente"] = None
 
-    if datos_cliente.get("carrito") is None:
+    if customer_data.get("carrito") is None:
         try:
-            informar_accion("auxiliar", "Consulta carrito", f"Cliente: {cliente_id_actual}")
-            r_carrito = await cliente_mcp.call_tool(
-                "ver_carrito", {"cliente_id": cliente_id_actual}
+            report_action("auxiliar", "Consulta carrito", f"Cliente: {current_customer_id}")
+            r_carrito = await mcp_client.call_tool(
+                "ver_carrito", {"cliente_id": current_customer_id}
             )
             if not getattr(r_carrito, "is_error", False):
-                datos_cliente["carrito"] = json.loads(resultado_mcp_a_texto(r_carrito))
+                customer_data["carrito"] = json.loads(resultado_mcp_a_texto(r_carrito))
         except Exception:
-            datos_cliente["carrito"] = None
+            customer_data["carrito"] = None
 
-    if datos_cliente.get("memoria_cliente") is None or datos_cliente.get("carrito") is None:
-        informar_accion("auxiliar", "No puede verificar memoria y carrito", estado="No se recomienda ningún candidato")
+    if customer_data.get("memoria_cliente") is None or customer_data.get("carrito") is None:
+        report_action("auxiliar", "No puede verificar memoria y carrito", status="No se recomienda ningún candidato")
         return json.dumps({
             "ok": False,
             "error": "No se pudo verificar la memoria y el carrito del cliente.",
@@ -929,19 +929,19 @@ async def ejecutar_revision_auxiliar(
 
     ####################################
     print("\n========== DIAGNÓSTICO AUXILIAR ==========")
-    print(f"Cliente: {cliente_id_actual}")
-    print(f"Conversación: {datos_cliente.get('conversacion_id', 'No disponible')}")
+    print(f"Cliente: {current_customer_id}")
+    print(f"Conversación: {customer_data.get('conversacion_id', 'No disponible')}")
 
     print("\n[MEMORIA RECIBIDA]")
     print(json.dumps(
-        datos_cliente["memoria_cliente"],
+        customer_data["memoria_cliente"],
         ensure_ascii=False,
         indent=2
     ))
 
     print("\n[CARRITO RECIBIDO]")
     print(json.dumps(
-        datos_cliente["carrito"],
+        customer_data["carrito"],
         ensure_ascii=False,
         indent=2
     ))
@@ -952,25 +952,25 @@ async def ejecutar_revision_auxiliar(
 
     # Reutilizar el inventario MCP obtenido por responder(). Solo se consulta
     # list_tools como fallback para llamadas independientes a esta función.
-    if herramientas_auxiliares_mcp is None:
-        herramientas_mcp = await cliente_mcp.list_tools()
+    if auxiliary_mcp_tools is None:
+        herramientas_mcp = await mcp_client.list_tools()
         herramientas_lectura = [
             h for h in herramientas_mcp.tools
-            if h.name in HERRAMIENTAS_AUXILIARES_LECTURA
+            if h.name in AUXILIARY_READ_TOOLS
         ]
     else:
-        herramientas_lectura = list(herramientas_auxiliares_mcp)
+        herramientas_lectura = list(auxiliary_mcp_tools)
     nombres_lectura = {h.name for h in herramientas_lectura}
-    herramientas_claude = preparar_herramientas(herramientas_lectura)
-    herramienta_busqueda = "buscar_complementos" if tipo_busqueda == "complemento" else "buscar_sustitutos"
+    herramientas_claude = prepare_tools(herramientas_lectura)
+    herramienta_busqueda = "buscar_complementos" if search_type == "complemento" else "buscar_sustitutos"
     mensajes = [{
         "role": "user",
         "content": json.dumps({
-            "tipo_busqueda": tipo_busqueda,
-            "sku_original": sku_original,
-            "cliente_id": cliente_id_actual,
-            "memoria_cliente": (datos_cliente or {}).get("memoria_cliente"),
-            "carrito": (datos_cliente or {}).get("carrito"),
+            "tipo_busqueda": search_type,
+            "sku_original": original_sku,
+            "cliente_id": current_customer_id,
+            "memoria_cliente": (customer_data or {}).get("memoria_cliente"),
+            "carrito": (customer_data or {}).get("carrito"),
             "instruccion": (
                 "Buscá candidatos y evaluá todos los SKU. La memoria y el carrito "
                 "incluidos en este mensaje fueron recuperados durante el turno actual; "
@@ -990,23 +990,23 @@ async def ejecutar_revision_auxiliar(
                 **herramientas_auxiliares_cache[-1],
                 "cache_control": {"type": "ephemeral"},
             }
-        informar_accion("auxiliar", "Analiza candidatos", f"Búsqueda solicitada: {herramienta_busqueda}")
-        respuesta = await cliente_anthropic.messages.create(
+        report_action("auxiliar", "Analiza candidatos", f"Búsqueda solicitada: {herramienta_busqueda}")
+        respuesta = await anthropic_client.messages.create(
             model=MODEL_ID,
             max_tokens=2500,
             system=[{
                 "type": "text",
-                "text": PROMPT_AUXILIAR,
+                "text": AUXILIARY_PROMPT,
                 "cache_control": {"type": "ephemeral"},
             }],
             messages=mensajes,
             tools=herramientas_auxiliares_cache,
         )
-        registrar_uso_api(respuesta, agente='auxiliar')
+        log_api_usage(respuesta, agent='auxiliar')
         if respuesta.stop_reason == "max_tokens":
             return json.dumps({"ok": False, "error": "La revisión auxiliar superó el límite de salida; no se emitió una recomendación."}, ensure_ascii=False)
 
-        mensajes.append({"role": "assistant", "content": contenido_sin_thinking(respuesta)})
+        mensajes.append({"role": "assistant", "content": content_without_thinking(respuesta)})
         if respuesta.stop_reason == "end_turn":
             texto = "\\n".join(
                 b.text for b in respuesta.content if getattr(b, "type", None) == "text"
@@ -1014,17 +1014,17 @@ async def ejecutar_revision_auxiliar(
             try:
                 if not busqueda_ejecutada:
                     raise ValueError("El auxiliar no ejecutó la búsqueda MCP requerida.")
-                datos = extraer_json_objeto(texto)
-                salida = validar_respuesta_auxiliar(datos, tipo_busqueda, sku_original, skus_reales, filas_candidatos)
+                datos = extract_json_object(texto)
+                salida = validate_auxiliary_response(datos, search_type, original_sku, skus_reales, filas_candidatos)
                 if salida.get("resultado") == "candidato_valido":
-                    informar_accion(
+                    report_action(
                         "auxiliar",
                         "Finaliza evaluación",
                         f"Evaluó {len(filas_candidatos)} candidatos | SKU recomendado: {salida.get('sku_recomendado')} | Motivo: {salida.get('motivo', '')}",
                         "Candidato válido",
                     )
                 else:
-                    informar_accion(
+                    report_action(
                         "auxiliar",
                         "Finaliza evaluación",
                         f"Evaluó {len(filas_candidatos)} candidatos | Motivo: {salida.get('motivo', '')}",
@@ -1062,14 +1062,14 @@ async def ejecutar_revision_auxiliar(
 
             argumentos = dict(bloque.input or {})
             if bloque.name in {"buscar_complementos", "ver_carrito", "obtener_memoria_cliente"}:
-                argumentos["cliente_id"] = cliente_id_actual
+                argumentos["cliente_id"] = current_customer_id
             try:
-                informar_accion(
+                report_action(
                     "auxiliar",
                     "Ejecuta búsqueda de candidatos",
-                    f"Herramienta: {bloque.name} | SKU original: {sku_original}",
+                    f"Herramienta: {bloque.name} | SKU original: {original_sku}",
                 )
-                resultado_mcp = await cliente_mcp.call_tool(bloque.name, argumentos)
+                resultado_mcp = await mcp_client.call_tool(bloque.name, argumentos)
                 texto_resultado = resultado_mcp_a_texto(resultado_mcp)
                 if getattr(resultado_mcp, "is_error", False):
                     return json.dumps({"ok": False, "error": f"Falló {bloque.name}: {texto_resultado}"}, ensure_ascii=False)
@@ -1077,7 +1077,7 @@ async def ejecutar_revision_auxiliar(
 
                 #####################################
                 if bloque.name == herramienta_busqueda:
-                    datos_busqueda = extraer_json_objeto(texto_resultado)
+                    datos_busqueda = extract_json_object(texto_resultado)
 
                     filas = datos_busqueda.get("candidatos", [])
 
@@ -1087,7 +1087,7 @@ async def ejecutar_revision_auxiliar(
                     # Recuperar los datos del producto original en búsquedas de sustitutos.
                     producto_original = datos_busqueda.get("producto_original")
 
-                    if tipo_busqueda == "sustituto":
+                    if search_type == "sustituto":
                         if not isinstance(producto_original, dict):
                             raise ValueError(
                                 "La búsqueda de sustitutos no devolvió los datos "
@@ -1110,7 +1110,7 @@ async def ejecutar_revision_auxiliar(
                     skus_reales = skus
                     filas_candidatos = filas
                     busqueda_ejecutada = True
-                    informar_accion(
+                    report_action(
                         "auxiliar",
                         "Recibe candidatos de la búsqueda",
                         f"Cantidad: {len(filas_candidatos)}",
@@ -1124,7 +1124,7 @@ async def ejecutar_revision_auxiliar(
                         "candidatos": filas,
                     }
 
-                    if tipo_busqueda == "sustituto":
+                    if search_type == "sustituto":
                         respuesta_busqueda["producto_original"] = producto_original
 
 
@@ -1159,117 +1159,117 @@ async def ejecutar_revision_auxiliar(
     return json.dumps({"ok": False, "error": "El auxiliar alcanzó el límite de consultas sin completar la revisión."}, ensure_ascii=False)
 
 
-async def ejecutar_herramienta(
-    cliente_mcp,
-    nombre: str,
-    argumentos: dict,
-    nombres_disponibles: set[str],
-    cliente_id_actual: str,
-    conversacion_id_actual: str,
-    mensaje_actual: str,
-    propuestas_pendientes: dict,
-    cliente_anthropic=None,
-    datos_lectura_sesion: dict | None = None,
-    herramientas_auxiliares_mcp: list | None = None,
+async def run_tool(
+    mcp_client,
+    name: str,
+    arguments: dict,
+    available_names: set[str],
+    current_customer_id: str,
+    current_conversation_id: str,
+    current_message: str,
+    pending_proposals: dict,
+    anthropic_client=None,
+    session_read_data: dict | None = None,
+    auxiliary_mcp_tools: list | None = None,
 ) -> str:
     """Ejecuta una herramienta MCP o la revisión interna del auxiliar."""
-    detalle_accion = json.dumps(argumentos or {}, ensure_ascii=False)
-    if nombre == "revisar_candidatos":
-        informar_accion(
+    detalle_accion = json.dumps(arguments or {}, ensure_ascii=False)
+    if name == "revisar_candidatos":
+        report_action(
             "principal",
             "Delega revisión al agente auxiliar",
-            f"Tipo: {(argumentos or {}).get('tipo_busqueda')} | SKU: {(argumentos or {}).get('sku_original')}",
+            f"Tipo: {(arguments or {}).get('tipo_busqueda')} | SKU: {(arguments or {}).get('sku_original')}",
         )
     else:
-        informar_accion(
+        report_action(
             "principal",
             "Solicita ejecución de herramienta",
-            f"Herramienta: {nombre} | Argumentos: {detalle_accion[:350]}",
+            f"Herramienta: {name} | Argumentos: {detalle_accion[:350]}",
         )
-    if nombre not in nombres_disponibles:
-        informar_accion("principal", "Herramienta no disponible", nombre, "Error")
+    if name not in available_names:
+        report_action("principal", "Herramienta no disponible", name, "Error")
         return json.dumps(
-            {"error": f"La herramienta '{nombre}' no está disponible."},
+            {"error": f"La herramienta '{name}' no está disponible."},
             ensure_ascii=False,
         )
 
 
 
-    if nombre == "revisar_candidatos":
-        if cliente_anthropic is None:
+    if name == "revisar_candidatos":
+        if anthropic_client is None:
             return json.dumps({"ok": False, "error": "No se pudo iniciar el auxiliar."}, ensure_ascii=False)
-        resultado_auxiliar = await ejecutar_revision_auxiliar(
-            cliente_anthropic=cliente_anthropic,
-            cliente_mcp=cliente_mcp,
-            tipo_busqueda=argumentos.get("tipo_busqueda", ""),
-            sku_original=str(argumentos.get("sku_original", "")).strip(),
-            cliente_id_actual=cliente_id_actual,
+        resultado_auxiliar = await run_auxiliary_review(
+            anthropic_client=anthropic_client,
+            mcp_client=mcp_client,
+            search_type=arguments.get("tipo_busqueda", ""),
+            original_sku=str(arguments.get("sku_original", "")).strip(),
+            current_customer_id=current_customer_id,
             # Pasar el diccionario compartido, no una copia: si el auxiliar
             # necesita leer memoria/carrito, el principal reutiliza esos datos.
-            datos_cliente=datos_lectura_sesion,
-            herramientas_auxiliares_mcp=herramientas_auxiliares_mcp,
+            customer_data=session_read_data,
+            auxiliary_mcp_tools=auxiliary_mcp_tools,
         )
         try:
             resumen_auxiliar = json.loads(resultado_auxiliar)
-            informar_accion(
+            report_action(
                 "principal",
                 "Recibe resultado del agente auxiliar",
                 f"Resultado: {resumen_auxiliar.get('resultado', 'sin resultado estructurado')} | SKU recomendado: {resumen_auxiliar.get('sku_recomendado')}",
                 "Revisión recibida",
             )
         except (TypeError, json.JSONDecodeError):
-            informar_accion("principal", "Recibe resultado del agente auxiliar", estado="Respuesta no estructurada")
+            report_action("principal", "Recibe resultado del agente auxiliar", status="Respuesta no estructurada")
         return resultado_auxiliar
 
 
     # Los identificadores se toman del contexto de la sesión,
     # nunca de una decisión del modelo.
-    if "cliente_id" in argumentos or nombre == "registrar_decision":
-        if not cliente_id_actual:
+    if "cliente_id" in arguments or name == "registrar_decision":
+        if not current_customer_id:
             return json.dumps({
                 "ok": False,
                 "mensaje": "No hay un cliente validado en el contexto de esta conversación."
             }, ensure_ascii=False)
 
-        argumentos["cliente_id"] = cliente_id_actual
+        arguments["cliente_id"] = current_customer_id
 
 
-    if nombre in {
+    if name in {
         "proponer_producto_carrito",
         "proponer_quitar_producto_carrito",
         "confirmar_propuesta_carrito",
         "confirmar_quitar_carrito",
         "obtener_propuestas_pendientes",
     }:
-        argumentos["conversacion_id"] = conversacion_id_actual
+        arguments["conversacion_id"] = current_conversation_id
 
-    if nombre == "registrar_decision":
-        if not conversacion_id_actual:
+    if name == "registrar_decision":
+        if not current_conversation_id:
             return json.dumps({
                 "ok": False,
                 "mensaje": "No hay un identificador válido de conversación."
             }, ensure_ascii=False)
 
-        argumentos["conversacion_id"] = conversacion_id_actual
+        arguments["conversacion_id"] = current_conversation_id
 
 
 
-    if nombre == "proponer_producto_carrito":
-        texto = mensaje_actual.lower()
-        argumentos["reposicion_solicitada"] = bool(re.search(
+    if name == "proponer_producto_carrito":
+        texto = current_message.lower()
+        arguments["reposicion_solicitada"] = bool(re.search(
             r"\b(reponer|reponerlo|reponerla|comprar|agregar|agreg[aá]r|sumar|llevar|quiero\s+(?:ese|esa|el|la|lo|la))\b",
             texto,
         ))
 
-    if nombre in {"confirmar_propuesta_carrito", "confirmar_quitar_carrito"}:
+    if name in {"confirmar_propuesta_carrito", "confirmar_quitar_carrito"}:
 
         propuesta_id = (
-            argumentos.get("propuesta_id")
-            or argumentos.get("proposal_id")
+            arguments.get("propuesta_id")
+            or arguments.get("proposal_id")
         )
 
         # Debe existir una propuesta pendiente en esta conversación.
-        if not propuesta_id or propuesta_id not in propuestas_pendientes:
+        if not propuesta_id or propuesta_id not in pending_proposals:
             return json.dumps({
                 "ok": False,
                 "mensaje": (
@@ -1278,8 +1278,8 @@ async def ejecutar_herramienta(
                 )
             }, ensure_ascii=False)
 
-        propuesta = propuestas_pendientes[propuesta_id]
-        if propuesta.get("conversacion_id") != conversacion_id_actual:
+        propuesta = pending_proposals[propuesta_id]
+        if propuesta.get("conversacion_id") != current_conversation_id:
             return json.dumps({
                 "ok": False,
                 "mensaje": "La propuesta no está vinculada a esta conversación. No se modificó el carrito.",
@@ -1288,7 +1288,7 @@ async def ejecutar_herramienta(
         # Verificar que el tipo de propuesta coincida con la herramienta.
         tipo_esperado = (
             "agregar"
-            if nombre == "confirmar_propuesta_carrito"
+            if name == "confirmar_propuesta_carrito"
             else "quitar"
         )
 
@@ -1299,9 +1299,9 @@ async def ejecutar_herramienta(
             }, ensure_ascii=False)
 
         # Validar el mensaje actual del cliente.
-        argumentos["confirmacion_explicita"] = confirmacion_explicita(mensaje_actual)
+        arguments["confirmacion_explicita"] = is_explicit_confirmation(current_message)
 
-        if not argumentos["confirmacion_explicita"]:
+        if not arguments["confirmacion_explicita"]:
             return json.dumps({
                 "ok": False,
                 "mensaje": (
@@ -1312,20 +1312,20 @@ async def ejecutar_herramienta(
 
     try:
         print("\n[MCP TOOL CALL]", flush=True)
-        print(f"Nombre: {nombre}", flush=True)
+        print(f"Nombre: {name}", flush=True)
         print(
             "Argumentos:",
-            json.dumps(argumentos, ensure_ascii=False, indent=2),
+            json.dumps(arguments, ensure_ascii=False, indent=2),
             flush=True
         )
 
 
 
-        resultado = await cliente_mcp.call_tool(nombre, argumentos)
+        resultado = await mcp_client.call_tool(name, arguments)
         texto = resultado_mcp_a_texto(resultado)
 
         if getattr(resultado, "is_error", False):
-            informar_accion("principal", "Herramienta finalizada", nombre, "Error MCP")
+            report_action("principal", "Herramienta finalizada", name, "Error MCP")
             print("[MCP TOOL ERROR]", texto, flush=True)
             return json.dumps({"error": texto}, ensure_ascii=False)
 
@@ -1334,26 +1334,26 @@ async def ejecutar_herramienta(
         except (TypeError, json.JSONDecodeError):
             datos_resultado = {}
 
-        if datos_lectura_sesion is not None and isinstance(datos_resultado, dict):
-            if nombre == "ver_carrito" and datos_resultado.get("ok") is True:
-                datos_lectura_sesion["carrito"] = datos_resultado
-            elif nombre == "obtener_memoria_cliente" and datos_resultado.get("ok") is True:
-                datos_lectura_sesion["memoria_cliente"] = datos_resultado
-            elif nombre == "guardar_preferencia_cliente" and datos_resultado.get("ok") is True:
-                datos_lectura_sesion["memoria_cliente"] = {
+        if session_read_data is not None and isinstance(datos_resultado, dict):
+            if name == "ver_carrito" and datos_resultado.get("ok") is True:
+                session_read_data["carrito"] = datos_resultado
+            elif name == "obtener_memoria_cliente" and datos_resultado.get("ok") is True:
+                session_read_data["memoria_cliente"] = datos_resultado
+            elif name == "guardar_preferencia_cliente" and datos_resultado.get("ok") is True:
+                session_read_data["memoria_cliente"] = {
                     "ok": True,
-                    "cliente_id": cliente_id_actual,
+                    "cliente_id": current_customer_id,
                     "memoria": datos_resultado.get("memoria"),
                 }
-            elif nombre in {"confirmar_propuesta_carrito", "confirmar_quitar_carrito"} and datos_resultado.get("ok") is True:
-                datos_lectura_sesion["carrito"] = {
+            elif name in {"confirmar_propuesta_carrito", "confirmar_quitar_carrito"} and datos_resultado.get("ok") is True:
+                session_read_data["carrito"] = {
                     "ok": True,
-                    "cliente_id": cliente_id_actual,
+                    "cliente_id": current_customer_id,
                     "items": datos_resultado.get("items", []),
                 }
 
         # Registrar propuestas nuevas o recuperadas.
-        if nombre in {
+        if name in {
             "proponer_producto_carrito",
             "proponer_quitar_producto_carrito"
         }:
@@ -1363,16 +1363,16 @@ async def ejecutar_herramienta(
             )
 
             if datos_resultado.get("ok") is True and propuesta_id:
-                propuestas_pendientes[propuesta_id] = {
+                pending_proposals[propuesta_id] = {
                     "tipo": (
                         "agregar"
-                        if nombre == "proponer_producto_carrito"
+                        if name == "proponer_producto_carrito"
                         else "quitar"
                     ),
-                    "sku": argumentos.get("sku"),
-                    "cantidad": argumentos.get("cantidad"),
+                    "sku": arguments.get("sku"),
+                    "cantidad": arguments.get("cantidad"),
                     "estado": "pendiente",
-                    "conversacion_id": conversacion_id_actual,
+                    "conversacion_id": current_conversation_id,
                 }
 
                 print(
@@ -1382,30 +1382,30 @@ async def ejecutar_herramienta(
                 )
 
         # Actualizar el estado después de una confirmación exitosa.
-        if nombre in {
+        if name in {
             "confirmar_propuesta_carrito",
             "confirmar_quitar_carrito"
         }:
             propuesta_id = (
-                argumentos.get("propuesta_id")
-                or argumentos.get("proposal_id")
+                arguments.get("propuesta_id")
+                or arguments.get("proposal_id")
             )
 
             if datos_resultado.get("ok") is True:
-                propuestas_pendientes.pop(propuesta_id, None)
+                pending_proposals.pop(propuesta_id, None)
 
         print("[MCP TOOL RESULT]", texto, flush=True)
         print("[FIN MCP TOOL]\n", flush=True)
-        informar_accion("principal", "Herramienta finalizada", nombre, "Correcto")
+        report_action("principal", "Herramienta finalizada", name, "Correcto")
 
         return texto or "{}"
 #########################
     
 
     except Exception as error:
-        informar_accion("principal", "Error al ejecutar herramienta", f"{nombre}: {error}", "Excepción")
+        report_action("principal", "Error al ejecutar herramienta", f"{name}: {error}", "Excepción")
         return json.dumps(
-            {"error": f"Falló la herramienta '{nombre}': {error}"},
+            {"error": f"Falló la herramienta '{name}': {error}"},
             ensure_ascii=False,
         )
 
@@ -1414,13 +1414,13 @@ async def ejecutar_herramienta(
 # 4. Contexto de contacto y sesiones
 # --------------------------------------------------
 
-async def obtener_contexto_contacto(cliente_mcp, conversacion_id: str) -> dict:
+async def get_contact_context(mcp_client, conversation_id: str) -> dict:
     """Obtiene el contexto inicial del contacto mediante la herramienta MCP."""
     try:
-        informar_accion("principal", "Consulta contacto programado", f"Conversación: {conversacion_id}")
-        resultado = await cliente_mcp.call_tool(
+        report_action("principal", "Consulta contacto programado", f"Conversación: {conversation_id}")
+        resultado = await mcp_client.call_tool(
             "obtener_contacto",
-            {"conversacion_id": conversacion_id},
+            {"conversacion_id": conversation_id},
         )
         texto = resultado_mcp_a_texto(resultado)
 
@@ -1439,8 +1439,8 @@ async def obtener_contexto_contacto(cliente_mcp, conversacion_id: str) -> dict:
         cliente_id = contexto.get("cliente_id")
         if cliente_id:
             try:
-                informar_accion("principal", "Consulta memoria del cliente", f"Cliente: {cliente_id}")
-                memoria_resultado = await cliente_mcp.call_tool(
+                report_action("principal", "Consulta memoria del cliente", f"Cliente: {cliente_id}")
+                memoria_resultado = await mcp_client.call_tool(
                     "obtener_memoria_cliente", {"cliente_id": cliente_id}
                 )
                 memoria_texto = resultado_mcp_a_texto(memoria_resultado)
@@ -1456,9 +1456,9 @@ async def obtener_contexto_contacto(cliente_mcp, conversacion_id: str) -> dict:
         }
 
 
-def crear_sistema_con_contexto(contexto: dict) -> str:
+def build_system_with_context(context: dict) -> str:
     """Agrega al prompt el contexto de contacto recuperado por MCP."""
-    contexto_json = json.dumps(contexto, ensure_ascii=False, indent=2)
+    contexto_json = json.dumps(context, ensure_ascii=False, indent=2)
 
     return (
         SYSTEM_PROMPT
@@ -1469,17 +1469,17 @@ def crear_sistema_con_contexto(contexto: dict) -> str:
     )
 
 
-def recortar_historial(mensajes: list[dict], max_mensajes: int = MAX_MENSAJES_HISTORIAL) -> None:
+def trim_history(messages: list[dict], max_messages: int = MAX_HISTORY_MESSAGES) -> None:
     """Limita el historial sin dejar llamadas MCP/tool_result partidas."""
-    if len(mensajes) <= max_mensajes:
+    if len(messages) <= max_messages:
         return
 
-    mensajes[:] = mensajes[-max_mensajes:]
+    messages[:] = messages[-max_messages:]
 
     # Un historial válido debe comenzar con un mensaje del usuario, no con
     # resultados de herramientas que dependían de un tool_use anterior.
-    while mensajes:
-        primero = mensajes[0]
+    while messages:
+        primero = messages[0]
         contenido = primero.get("content", "")
         es_solo_resultado_herramienta = (
             isinstance(contenido, list)
@@ -1492,38 +1492,38 @@ def recortar_historial(mensajes: list[dict], max_mensajes: int = MAX_MENSAJES_HI
         )
         if primero.get("role") == "user" and not es_solo_resultado_herramienta:
             break
-        mensajes.pop(0)
+        messages.pop(0)
 
     # Si el recorte dejó un assistant tool_use al final sin su respuesta,
     # descartamos ese turno incompleto.
-    if mensajes and mensajes[-1].get("role") == "assistant":
-        contenido = mensajes[-1].get("content", [])
+    if messages and messages[-1].get("role") == "assistant":
+        contenido = messages[-1].get("content", [])
         if isinstance(contenido, list) and any(
             isinstance(bloque, dict) and bloque.get("type") == "tool_use"
             for bloque in contenido
         ):
-            mensajes.pop()
+            messages.pop()
 
 
-def registrar_uso_api(respuesta, agente: str = 'principal') -> None:
+def log_api_usage(response, agent: str = 'principal') -> None:
     """Muestra tokens de entrada/salida y uso de prompt cache para diagnóstico."""
-    uso = getattr(respuesta, "usage", None)
+    uso = getattr(response, "usage", None)
     if uso is None or os.getenv("ANTHROPIC_USAGE_LOG", "1") != "1":
         return
 
     print(
-        f"[API usage][{agente.upper()}] "
+        f"[API usage][{agent.upper()}] "
         f"input={getattr(uso, 'input_tokens', 0)} "
         f"output={getattr(uso, 'output_tokens', 0)} "
         f"cache_write={getattr(uso, 'cache_creation_input_tokens', 0)} "
         f"cache_read={getattr(uso, 'cache_read_input_tokens', 0)}"
     )
 
-def contenido_sin_thinking(respuesta):
+def content_without_thinking(response):
     """Serializa la respuesta de Claude sin bloques thinking firmados."""
     contenido_limpio = []
 
-    for bloque in respuesta.content:
+    for bloque in response.content:
         tipo = getattr(bloque, "type", None)
 
         if tipo in ("thinking", "redacted_thinking"):
@@ -1558,7 +1558,7 @@ async def responder(mensaje: str | None, conversacion_id: str) -> str:
         return "Necesito un identificador de conversación válido."
 
     es_inicio = conversacion_id not in SESIONES
-    informar_accion(
+    report_action(
         "principal",
         "Inicia atención de conversación" if es_inicio else "Continúa atención de conversación",
         f"Conversación: {conversacion_id}",
@@ -1577,7 +1577,7 @@ async def responder(mensaje: str | None, conversacion_id: str) -> str:
 
     parametros_servidor = crear_parametros_servidor()
 
-    async with crear_cliente_anthropic() as cliente_anthropic:
+    async with create_anthropic_client() as cliente_anthropic:
         async with Client(parametros_servidor) as cliente_mcp:
             resultado_herramientas = await cliente_mcp.list_tools()
 
@@ -1586,14 +1586,14 @@ async def responder(mensaje: str | None, conversacion_id: str) -> str:
             # interna. El auxiliar recibe solo su allowlist de lectura.
             herramientas_auxiliares_mcp = [
                 h for h in resultado_herramientas.tools
-                if h.name in HERRAMIENTAS_AUXILIARES_LECTURA
+                if h.name in AUXILIARY_READ_TOOLS
             ]
             herramientas_principales = [
                 h for h in resultado_herramientas.tools
                 if h.name not in {"buscar_complementos", "buscar_sustitutos"}
             ]
-            herramientas_claude = preparar_herramientas(herramientas_principales)
-            herramientas_claude.append(HERRAMIENTA_REVISION_AUXILIAR)
+            herramientas_claude = prepare_tools(herramientas_principales)
+            herramientas_claude.append(AUXILIARY_REVIEW_TOOL)
             if herramientas_claude:
                 herramientas_claude[-1] = {
                     **herramientas_claude[-1],
@@ -1610,7 +1610,7 @@ async def responder(mensaje: str | None, conversacion_id: str) -> str:
 
             # Inicializar contexto e historial en el primer llamado.
             if es_inicio:
-                contexto = await obtener_contexto_contacto(
+                contexto = await get_contact_context(
                     cliente_mcp, conversacion_id
                 )
 
@@ -1618,7 +1618,7 @@ async def responder(mensaje: str | None, conversacion_id: str) -> str:
                 propuestas_inicio = {}
                 if cliente_contexto:
                     try:
-                        informar_accion("principal", "Consulta propuestas pendientes", f"Cliente: {cliente_contexto}")
+                        report_action("principal", "Consulta propuestas pendientes", f"Cliente: {cliente_contexto}")
                         pendientes_resultado = await cliente_mcp.call_tool(
                             "obtener_propuestas_pendientes",
                             {
@@ -1651,7 +1651,7 @@ async def responder(mensaje: str | None, conversacion_id: str) -> str:
 
                 SESIONES[conversacion_id] = {
                     "contexto": contexto,
-                    "system": crear_sistema_con_contexto(contexto),
+                    "system": build_system_with_context(contexto),
                     "messages": [],
                     "propuestas_pendientes": propuestas_inicio,
                     "datos_lectura": {
@@ -1674,7 +1674,7 @@ async def responder(mensaje: str | None, conversacion_id: str) -> str:
                 "carrito": None,
             }
 
-            recortar_historial(mensajes)
+            trim_history(mensajes)
 
             if es_inicio:
                 # Instrucción interna para que el agente inicie el contacto.
@@ -1704,7 +1704,7 @@ async def responder(mensaje: str | None, conversacion_id: str) -> str:
             for _ in range(maximo_de_iteraciones):
                 respuesta = None
                 for intento_salida, limite_tokens in enumerate(
-                    (MAX_TOKENS_SALIDA, 5000), start=1
+                    (MAX_OUTPUT_TOKENS, 5000), start=1
                 ):
                     respuesta = await cliente_anthropic.messages.create(
                         model=MODEL_ID,
@@ -1718,7 +1718,7 @@ async def responder(mensaje: str | None, conversacion_id: str) -> str:
                         tools=herramientas_claude,
                     )
 
-                    registrar_uso_api(respuesta, agente='principal')
+                    log_api_usage(respuesta, agent='principal')
                     print(
                         f"\\n[CLAUDE] stop_reason: {respuesta.stop_reason} "
                         f"(intento {intento_salida}, max_tokens={limite_tokens})"
@@ -1744,7 +1744,7 @@ async def responder(mensaje: str | None, conversacion_id: str) -> str:
 
                 mensajes.append({
                     "role": "assistant",
-                    "content": contenido_sin_thinking(respuesta),
+                    "content": content_without_thinking(respuesta),
                 })
 
                 if respuesta.stop_reason == "end_turn":
@@ -1754,7 +1754,7 @@ async def responder(mensaje: str | None, conversacion_id: str) -> str:
                         if getattr(bloque, "type", None) == "text"
                     )
 
-                    informar_accion("principal", "Entrega respuesta al cliente", estado="Turno finalizado")
+                    report_action("principal", "Entrega respuesta al cliente", status="Turno finalizado")
                     return texto_final or "No recibí una respuesta en texto."
 
                 if respuesta.stop_reason != "tool_use":
@@ -1770,20 +1770,20 @@ async def responder(mensaje: str | None, conversacion_id: str) -> str:
                     if getattr(bloque, "type", None) != "tool_use":
                         continue
 
-                    resultado = await ejecutar_herramienta(
-                        cliente_mcp=cliente_mcp,
-                        nombre=bloque.name,
-                        argumentos=bloque.input,
-                        nombres_disponibles=nombres_disponibles,
-                        cliente_id_actual=str(
+                    resultado = await run_tool(
+                        mcp_client=cliente_mcp,
+                        name=bloque.name,
+                        arguments=bloque.input,
+                        available_names=nombres_disponibles,
+                        current_customer_id=str(
                             sesion.get("contexto", {}).get("cliente_id", "")
                         ),
-                        conversacion_id_actual=conversacion_id,
-                        mensaje_actual=mensaje_actual_validacion,
-                        propuestas_pendientes=sesion["propuestas_pendientes"],
-                        cliente_anthropic=cliente_anthropic,
-                        datos_lectura_sesion=sesion["datos_lectura"],
-                        herramientas_auxiliares_mcp=herramientas_auxiliares_mcp,
+                        current_conversation_id=conversacion_id,
+                        current_message=mensaje_actual_validacion,
+                        pending_proposals=sesion["propuestas_pendientes"],
+                        anthropic_client=cliente_anthropic,
+                        session_read_data=sesion["datos_lectura"],
+                        auxiliary_mcp_tools=herramientas_auxiliares_mcp,
                     )
 
                     resultados_herramientas.append({
