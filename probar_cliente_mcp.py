@@ -21,31 +21,31 @@ async def main():
         for tool in result.tools:
             print(f"- {tool.name}: {tool.description}")
 
-        # 2. Call a server tool. Testing obtener_cliente.
+        # 2. Call a server tool. Testing get_customer.
         customer_result = await client.call_tool(
-            "obtener_cliente",
+            "get_customer",
             {"cliente_id": "C9001"},
         )
 
-        print("\nResultado de obtener_cliente:")
+        print("\nResultado de get_customer:")
         print(customer_result)
 
-        # 3. Testing buscar_complementos.
+        # 3. Testing find_complement_candidates.
         complements_result = await client.call_tool(
-            "buscar_complementos",
+            "find_complement_candidates",
             {"cliente_id": "C9001","sku_original": "S1001"},
         )
 
-        print("\nResultado de buscar_complementos:")
+        print("\nResultado de find_complement_candidates:")
         print(complements_result)
 
-        # 4. Testing buscar_sustitutos.
+        # 4. Testing find_substitute_candidates.
         substitutes_result = await client.call_tool(
-            "buscar_sustitutos",
+            "find_substitute_candidates",
             {"sku_original": "S1001"},
         )
 
-        print("\nResultado de buscar_sustitutos:")
+        print("\nResultado de find_substitute_candidates:")
         print(substitutes_result)
 
 

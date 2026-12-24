@@ -23,73 +23,73 @@ def entorno_m2(tmp_path, monkeypatch):
     return tmp_path
 
 def test_propuesta_no_modifica_carrito(entorno_m2):
-    p = server.proponer_producto_carrito("C_TEST", "S_OK", 1)
+    p = server.propose_cart_item("C_TEST", "S_OK", 1)
     assert p["ok"] and p["estado"] == "pendiente_confirmacion"
-    assert server.ver_carrito("C_TEST")["items"] == []
+    assert server.view_cart("C_TEST")["items"] == []
 
 def test_no_confirma_sin_confirmacion_explicita(entorno_m2):
-    p = server.proponer_producto_carrito("C_TEST", "S_OK", 1)
-    r = server.confirmar_propuesta_carrito(p["propuesta_id"], confirmacion_explicita=False)
+    p = server.propose_cart_item("C_TEST", "S_OK", 1)
+    r = server.confirm_cart_proposal(p["propuesta_id"], confirmacion_explicita=False)
     assert not r["ok"]
-    assert server.ver_carrito("C_TEST")["items"] == []
+    assert server.view_cart("C_TEST")["items"] == []
 
 def test_confirmacion_agrega_y_persiste_carrito(entorno_m2):
-    p = server.proponer_producto_carrito("C_TEST", "S_OK", 2)
-    r = server.confirmar_propuesta_carrito(p["propuesta_id"], confirmacion_explicita=True)
+    p = server.propose_cart_item("C_TEST", "S_OK", 2)
+    r = server.confirm_cart_proposal(p["propuesta_id"], confirmacion_explicita=True)
     assert r["ok"]
-    assert server.ver_carrito("C_TEST")["items"] == [{"sku":"S_OK","cantidad":2}]
+    assert server.view_cart("C_TEST")["items"] == [{"sku":"S_OK","cantidad":2}]
 
 def test_confirmar_propuesta_solo_una_vez(entorno_m2):
-    p = server.proponer_producto_carrito("C_TEST", "S_OK", 1)
-    server.confirmar_propuesta_carrito(p["propuesta_id"], confirmacion_explicita=True)
-    r = server.confirmar_propuesta_carrito(p["propuesta_id"], confirmacion_explicita=True)
+    p = server.propose_cart_item("C_TEST", "S_OK", 1)
+    server.confirm_cart_proposal(p["propuesta_id"], confirmacion_explicita=True)
+    r = server.confirm_cart_proposal(p["propuesta_id"], confirmacion_explicita=True)
     assert not r["ok"]
-    assert server.ver_carrito("C_TEST")["items"] == [{"sku":"S_OK","cantidad":1}]
+    assert server.view_cart("C_TEST")["items"] == [{"sku":"S_OK","cantidad":1}]
 
 def test_producto_con_receta_bloqueado(entorno_m2):
-    r = server.proponer_producto_carrito("C_TEST", "S_RX", 1)
+    r = server.propose_cart_item("C_TEST", "S_RX", 1)
     assert not r["ok"] and "receta" in r["mensaje"].lower()
 
 def test_formula_infantil_solo_si_reposicion_solicitada(entorno_m2):
-    no = server.proponer_producto_carrito("C_TEST", "S_FORMULA", 1, reposicion_solicitada=False)
-    si = server.proponer_producto_carrito("C_TEST", "S_FORMULA", 1, reposicion_solicitada=True)
+    no = server.propose_cart_item("C_TEST", "S_FORMULA", 1, reposicion_solicitada=False)
+    si = server.propose_cart_item("C_TEST", "S_FORMULA", 1, reposicion_solicitada=True)
     assert not no["ok"] and si["ok"]
 
 def test_stock_insuficiente_bloquea_propuesta(entorno_m2):
-    r = server.proponer_producto_carrito("C_TEST", "S_OK", 11)
+    r = server.propose_cart_item("C_TEST", "S_OK", 11)
     assert not r["ok"] and "stock insuficiente" in r["mensaje"].lower()
 
 def test_cantidad_invalida_bloqueada(entorno_m2):
-    r = server.proponer_producto_carrito("C_TEST", "S_OK", 0)
+    r = server.propose_cart_item("C_TEST", "S_OK", 0)
     assert not r["ok"] and "cantidad" in r["mensaje"].lower()
 
 def test_memoria_guarda_y_recupera_preferencia(entorno_m2):
-    r = server.guardar_preferencia_cliente("C_TEST", "preferencia", "productos sin perfume")
-    m = server.obtener_memoria_cliente("C_TEST")["memoria"]
+    r = server.save_customer_preference("C_TEST", "preferencia", "productos sin perfume")
+    m = server.get_customer_memory("C_TEST")["memoria"]
     assert r["ok"] and m["preferencias"] == ["productos sin perfume"]
 
 def test_memoria_no_duplica_preferencia(entorno_m2):
-    server.guardar_preferencia_cliente("C_TEST", "preferencia", "productos sin perfume")
-    server.guardar_preferencia_cliente("C_TEST", "preferencia", "productos sin perfume")
-    m = server.obtener_memoria_cliente("C_TEST")["memoria"]
+    server.save_customer_preference("C_TEST", "preferencia", "productos sin perfume")
+    server.save_customer_preference("C_TEST", "preferencia", "productos sin perfume")
+    m = server.get_customer_memory("C_TEST")["memoria"]
     assert m["preferencias"] == ["productos sin perfume"]
 
 def test_restriccion_y_no_contactar_persisten(entorno_m2):
-    server.guardar_preferencia_cliente("C_TEST", "restriccion", "no recomendar fragancias")
-    server.guardar_preferencia_cliente("C_TEST", "no_contactar", "true")
-    m = server.obtener_memoria_cliente("C_TEST")["memoria"]
+    server.save_customer_preference("C_TEST", "restriccion", "no recomendar fragancias")
+    server.save_customer_preference("C_TEST", "no_contactar", "true")
+    m = server.get_customer_memory("C_TEST")["memoria"]
     assert m["restricciones"] == ["no recomendar fragancias"]
     assert m["no_contactar"] is True
 
 def test_quitar_producto_requiere_confirmacion(entorno_m2):
-    p = server.proponer_producto_carrito("C_TEST", "S_OK", 1)
-    server.confirmar_propuesta_carrito(p["propuesta_id"], confirmacion_explicita=True)
-    q = server.proponer_quitar_producto_carrito("C_TEST", "S_OK")
-    assert q["ok"] and len(server.ver_carrito("C_TEST")["items"]) == 1
-    r = server.confirmar_quitar_carrito(q["propuesta_id"], confirmacion_explicita=False)
-    assert not r["ok"] and len(server.ver_carrito("C_TEST")["items"]) == 1
-    r = server.confirmar_quitar_carrito(q["propuesta_id"], confirmacion_explicita=True)
-    assert r["ok"] and server.ver_carrito("C_TEST")["items"] == []
+    p = server.propose_cart_item("C_TEST", "S_OK", 1)
+    server.confirm_cart_proposal(p["propuesta_id"], confirmacion_explicita=True)
+    q = server.propose_cart_removal("C_TEST", "S_OK")
+    assert q["ok"] and len(server.view_cart("C_TEST")["items"]) == 1
+    r = server.confirm_cart_removal(q["propuesta_id"], confirmacion_explicita=False)
+    assert not r["ok"] and len(server.view_cart("C_TEST")["items"]) == 1
+    r = server.confirm_cart_removal(q["propuesta_id"], confirmacion_explicita=True)
+    assert r["ok"] and server.view_cart("C_TEST")["items"] == []
 
 def test_no_proponer_sku_que_ya_esta_en_carrito(entorno_m2):
     # Simula un carrito que ya contiene el SKU.
@@ -101,13 +101,13 @@ def test_no_proponer_sku_que_ya_esta_en_carrito(entorno_m2):
         encoding="utf-8",
     )
 
-    resultado = server.proponer_producto_carrito("C_TEST", "S_OK", 1)
+    resultado = server.propose_cart_item("C_TEST", "S_OK", 1)
 
     assert not resultado["ok"]
     assert "carrito" in resultado["mensaje"].lower()
 
     # No debe modificar el carrito existente.
-    assert server.ver_carrito("C_TEST")["items"] == [
+    assert server.view_cart("C_TEST")["items"] == [
         {"sku": "S_OK", "cantidad": 1}
     ]
 
@@ -127,11 +127,11 @@ def test_no_proponer_sku_que_ya_esta_en_carrito(entorno_m2):
 
 
 def test_no_crear_propuestas_pendientes_duplicadas(entorno_m2):
-    primera = server.proponer_producto_carrito("C_TEST", "S_OK", 1)
+    primera = server.propose_cart_item("C_TEST", "S_OK", 1)
 
     assert primera["ok"]
 
-    segunda = server.proponer_producto_carrito("C_TEST", "S_OK", 1)
+    segunda = server.propose_cart_item("C_TEST", "S_OK", 1)
 
     assert not segunda["ok"]
 
@@ -150,4 +150,4 @@ def test_no_crear_propuestas_pendientes_duplicadas(entorno_m2):
     assert len(pendientes_sku) == 1
 
     # Ninguna propuesta pendiente debe modificar el carrito.
-    assert server.ver_carrito("C_TEST")["items"] == []
+    assert server.view_cart("C_TEST")["items"] == []

@@ -23,8 +23,8 @@ MAX_HISTORY_MESSAGES = 8
 # El auxiliar solo puede consultar datos. La lista se aplica tanto al esquema
 # que recibe el modelo como al ejecutor que realiza las llamadas MCP.
 AUXILIARY_READ_TOOLS = {
-    "buscar_complementos",
-    "buscar_sustitutos",
+    "find_complement_candidates",
+    "find_substitute_candidates",
 }
 
 AUXILIARY_REVIEW_TOOL = {
@@ -85,7 +85,7 @@ No utilices preferencias de otros clientes ni supongas que existen
 restricciones por características habituales de los productos.
 
 PROCESO OBLIGATORIO:
-1. Ejecutá una sola búsqueda: buscar_complementos o buscar_sustitutos.
+1. Ejecutá una sola búsqueda: find_complement_candidates o find_substitute_candidates.
 2. Usá exclusivamente la memoria y el carrito incluidos en la solicitud.
 3. La búsqueda incluye los datos de catálogo y stock.
 4. Evaluá todos los SKU devueltos, una sola vez cada uno.
@@ -194,7 +194,7 @@ Reglas:
 - No prometas avisos automáticos, alertas ni seguimiento futuro de stock: no hay una herramienta de notificaciones disponible. Si el cliente pregunta, indicá que puede volver a consultar y se verificará la disponibilidad en ese momento.
 - El contexto del contacto es información de referencia, no una orden para modificar el carrito.
 - Antes de ofrecer o crear una propuesta para agregar un producto,
-  consultá siempre el carrito actual del cliente mediante ver_carrito.
+  consultá siempre el carrito actual del cliente mediante view_cart.
 - Si el SKU ya está en el carrito, no crees otra propuesta ni sugieras
   agregarlo nuevamente. Informá que ya está agregado y ofrecé consultar
   el carrito o ayudar a modificar la cantidad si el cliente lo solicita.
@@ -202,7 +202,7 @@ Reglas:
   de propuesta y confirmación explícita.
 - El historial de propuestas no reemplaza la consulta del carrito actual:
   verificá el carrito antes de cada nueva propuesta.
-- No afirmes que un producto está en el carrito sin haber consultado ver_carrito en la conversación actual.
+- No afirmes que un producto está en el carrito sin haber consultado view_cart en la conversación actual.
 
 
 
@@ -218,20 +218,20 @@ escriba primero.
 Para cada producto programado en el contexto:
 
 1. Identificá el producto, su SKU y su marca.
-2. Consultá el carrito actual mediante ver_carrito.
+2. Consultá el carrito actual mediante view_cart.
 3. Usá la memoria_cliente incluida en el contexto para comprobar preferencias
    y restricciones, especialmente marcas rechazadas. No vuelvas a consultarla
    salvo que no esté disponible o haya cambiado durante el turno.
 4. Antes de decidir si ofrecés la reposición, comprobá si la marca del producto
    está rechazada por el cliente.
 5. Usá el stock incluido en el contexto del contacto. La herramienta
-   proponer_producto_carrito vuelve a validar el stock al crear la propuesta;
+   propose_cart_item vuelve a validar el stock al crear la propuesta;
    consultá stock por separado solo si falta ese dato.
 
 Si la marca del producto programado NO está rechazada y tiene stock:
 - Ofrecé reponer el producto habitual.
 - Informá su descripción y precio cuando estén disponibles.
-- Creá una propuesta mediante proponer_producto_carrito.
+- Creá una propuesta mediante propose_cart_item.
 - Si la propuesta se creó correctamente, informá al cliente
   y preguntá si desea agregarla.
 - No confirmes la propuesta: todavía no existe autorización
@@ -257,10 +257,10 @@ Si el producto programado no tiene stock:
 - Tomá el resultado estructurado del auxiliar como evaluación interna.
 - Si devuelve un SKU recomendado y `producto_recomendado` incluye nombre,
   precio y stock, usá esos datos sin volver a consultar catálogo/stock.
-  `proponer_producto_carrito` realiza la validación final de disponibilidad.
+  `propose_cart_item` realiza la validación final de disponibilidad.
   Consultá esos datos por separado solo si falta un dato necesario.
 - Creá una propuesta para ese sustituto mediante
-  proponer_producto_carrito.
+  propose_cart_item.
 - Si la propuesta se creó correctamente, explicá al cliente
   por qué se ofrece ese sustituto, informá su descripción y precio,
   y preguntá si desea agregarlo.
@@ -296,13 +296,13 @@ GESTIÓN DE PROPUESTAS Y CONFIRMACIONES:
 
 - Antes de crear una propuesta para agregar un producto:
   1. Identificá el producto y la cantidad.
-  2. Consultá el carrito actual mediante ver_carrito, salvo que ya lo hayas
+  2. Consultá el carrito actual mediante view_cart, salvo que ya lo hayas
      consultado en este mismo turno y no haya habido cambios posteriores.
   3. Aplicá las preferencias y restricciones de la memoria disponible en el
      contexto o actualizada durante este turno.
   4. Usá los datos de catálogo y stock ya recibidos. No repitas consultas
      individuales si esos datos están disponibles.
-  5. La herramienta proponer_producto_carrito valida nuevamente catálogo,
+  5. La herramienta propose_cart_item valida nuevamente catálogo,
      receta y stock antes de crear o recuperar una propuesta.
   6. Comprobá que la operación esté permitida por las reglas de la casa.
 
@@ -313,14 +313,14 @@ GESTIÓN DE PROPUESTAS Y CONFIRMACIONES:
   Si el cliente autoriza claramente agregar un producto concreto:
   1. Identificá el producto al que se refiere.
   2. Buscá primero la propuesta pendiente de ese producto en el contexto
-     de la conversación o mediante obtener_propuestas_pendientes.
+     de la conversación o mediante get_pending_proposals.
   3. Si existe una única propuesta pendiente compatible, reutilizá su
-     propuesta_id y ejecutá confirmar_propuesta_carrito. No crees otra.
+     propuesta_id y ejecutá confirm_cart_proposal. No crees otra.
   4. Si no existe una propuesta previa, solo si el mensaje actual constituye
      una orden explícita para agregar un producto inequívoco, creá la propuesta
-     mediante proponer_producto_carrito y, si devuelve ok=true y propuesta_id,
+     mediante propose_cart_item y, si devuelve ok=true y propuesta_id,
      confirmala inmediatamente con ese mismo identificador.
-  5. Verificá el resultado mediante ver_carrito.
+  5. Verificá el resultado mediante view_cart.
   6. Informá al cliente el resultado real.
 
   No solicites una segunda confirmación para una operación
@@ -332,7 +332,7 @@ GESTIÓN DE PROPUESTAS Y CONFIRMACIONES:
   manifiesta interés o todavía no autorizó una operación concreta:
   1. Respondé su consulta o buscá una alternativa válida.
   2. Si corresponde, creá una propuesta mediante
-     proponer_producto_carrito.
+     propose_cart_item.
   3. Informá claramente el producto, la cantidad y el precio,
      si están disponibles.
   4. Preguntá si desea agregarlo.
@@ -353,16 +353,16 @@ GESTIÓN DE PROPUESTAS Y CONFIRMACIONES:
   "Me parece bien", "Vamos con ese".
 
 - Ante una confirmación contextual:
-  1. No vuelvas a consultar ver_carrito como primer paso.
-  2. Ejecutá obtener_propuestas_pendientes con el cliente_id
+  1. No vuelvas a consultar view_cart como primer paso.
+  2. Ejecutá get_pending_proposals con el cliente_id
      y la conversacion_id actuales.
   3. Identificá la propuesta pendiente correspondiente al producto
      ofrecido en el turno anterior.
   4. Si existe una única propuesta compatible con la respuesta,
      recuperá su propuesta_id.
-  5. Ejecutá confirmar_propuesta_carrito con ese identificador,
+  5. Ejecutá confirm_cart_proposal con ese identificador,
      confirmacion_explicita=true y la conversacion_id actual.
-  6. Si la confirmación fue exitosa, consultá ver_carrito
+  6. Si la confirmación fue exitosa, consultá view_cart
      para verificar el resultado.
   7. Informá al cliente el resultado real de la operación.
 
@@ -381,9 +381,9 @@ GESTIÓN DE PROPUESTAS Y CONFIRMACIONES:
 - Si el cliente acepta una propuesta que ya fue creada en un turno anterior:
   1. Identificá la propuesta pendiente que corresponde al producto ofrecido.
   2. Recuperá y utilizá el `propuesta_id` de esa propuesta.
-  3. Ejecutá directamente `confirmar_propuesta_carrito` (o `confirmar_quitar_carrito`, si corresponde).
-  4. No vuelvas a llamar a `proponer_producto_carrito` ni a crear una propuesta nueva para el mismo producto.
-  5. Verificá el resultado de la confirmación y, si fue exitosa, consultá `ver_carrito`.
+  3. Ejecutá directamente `confirm_cart_proposal` (o `confirm_cart_removal`, si corresponde).
+  4. No vuelvas a llamar a `propose_cart_item` ni a crear una propuesta nueva para el mismo producto.
+  5. Verificá el resultado de la confirmación y, si fue exitosa, consultá `view_cart`.
   6. Informá al cliente el resultado real.
 
 - Si la propuesta pendiente ya existe, no es necesario crear otra para poder confirmarla. 
@@ -416,13 +416,13 @@ GESTIÓN DE PROPUESTAS Y CONFIRMACIONES:
   debe existir una propuesta concreta de eliminación y una autorización
   explícita del cliente para esa operación.
 
-- Al ejecutar confirmar_propuesta_carrito o confirmar_quitar_carrito,
+- Al ejecutar confirm_cart_proposal o confirm_cart_removal,
   utilizá el identificador de la propuesta correspondiente.
 
 - Si la herramienta devuelve ok=false, no afirmes que la operación
   se realizó.
 
-- No utilices ver_carrito como sustituto de la herramienta de confirmación.
+- No utilices view_cart como sustituto de la herramienta de confirmación.
   Después de una confirmación exitosa, utilizalo para verificar el resultado.
   
 
@@ -451,7 +451,7 @@ COMPLEMENTOS Y SUSTITUTOS:
 - Podés proponer como máximo un complemento por vez.
 - Antes de ofrecer un complemento:
   1. Usá el stock devuelto por revisar_candidatos. La herramienta
-     proponer_producto_carrito vuelve a validar el stock al crear la propuesta.
+     propose_cart_item vuelve a validar el stock al crear la propuesta.
   2. Descartá medicamentos y fórmulas infantiles.
   3. Descartá productos que ya estén en el carrito.
   4. Verificá que respete las preferencias y restricciones del cliente.
@@ -498,7 +498,7 @@ COMPLEMENTOS Y SUSTITUTOS:
   
 REGISTRO DE DECISIONES:
 
-La herramienta registrar_decision se utiliza exclusivamente para registrar
+La herramienta record_decision se utiliza exclusivamente para registrar
 decisiones de derivación o de no ofrecer un producto.
 
 NO utilices esta herramienta para registrar operaciones habituales:
@@ -511,7 +511,7 @@ NO utilices esta herramienta para registrar operaciones habituales:
 Las propuestas y las acciones habituales ya deben quedar registradas
 en el registro de turnos, por lo que no deben duplicarse.
 
-Utilizá registrar_decision solamente en estos casos:
+Utilizá record_decision solamente en estos casos:
 
 1. DERIVACIÓN AL FARMACÉUTICO:
 
@@ -562,18 +562,18 @@ REGLAS IMPORTANTES:
 - No inventes SKU, candidatos, criterios ni reglas aplicadas.
 - No cites reglas que no correspondan al caso.
 - Si recomendás un sustituto o complemento válido, no llames a
-  registrar_decision.
-- Si proponés una reposición válida, no llames a registrar_decision.
+  record_decision.
+- Si proponés una reposición válida, no llames a record_decision.
 - Si una consulta requiere derivación, registrá la derivación antes de
   responder al cliente.
 - Si decidís no ofrecer un producto, registrá esa decisión antes de
   responder al cliente.
 - La explicación para el cliente debe ser natural y no debe incluir
   códigos internos de reglas.
-- Si registrar_decision devuelve un error, no afirmes que la decisión
+- Si record_decision devuelve un error, no afirmes que la decisión
   quedó registrada.
 
-La herramienta registrar_decision recibe automáticamente los
+La herramienta record_decision recibe automáticamente los
 identificadores de conversación y cliente. No inventes esos identificadores.
   
 
@@ -581,7 +581,7 @@ identificadores de conversación y cliente. No inventes esos identificadores.
 MEMORIA Y PERSONALIZACIÓN:
 - La memoria del cliente es persistente y se administra mediante las herramientas MCP.
 - Cuando el cliente exprese claramente una preferencia, restricción o solicitud
-  de no recibir más contactos, utilizá la herramienta guardar_preferencia_cliente
+  de no recibir más contactos, utilizá la herramienta save_customer_preference
   para guardar esa información.
 - Clasificá la información utilizando exclusivamente estos tres tipos:
 
@@ -600,7 +600,7 @@ MEMORIA Y PERSONALIZACIÓN:
      Ejemplos: "No quiero recibir más mensajes",
      "No me contacten nuevamente".
 
-- Para guardar la información, enviá a guardar_preferencia_cliente:
+- Para guardar la información, enviá a save_customer_preference:
   * cliente_id: identificador del cliente correspondiente a la conversación.
   * tipo: una de las tres categorías permitidas.
   * valor: descripción clara y breve de la preferencia, restricción
@@ -627,7 +627,7 @@ MEMORIA Y PERSONALIZACIÓN:
 - Después de invocar la herramienta, verificá su resultado antes de informar
   al cliente que la información fue guardada.
 - Cuando necesites conocer las preferencias o restricciones de un cliente,
-  usá la memoria_cliente del contexto actual. Consultá obtener_memoria_cliente\n  solo si el contexto no contiene memoria o si una consulta anterior falló.
+  usá la memoria_cliente del contexto actual. Consultá get_customer_memory\n  solo si el contexto no contiene memoria o si una consulta anterior falló.
 - Utilizá la memoria recuperada para personalizar las recomendaciones y evitar
   ofrecer productos incompatibles con las restricciones expresadas por el cliente.
 - Si el cliente solicita dejar de recibir contactos, guardá esa solicitud
@@ -902,7 +902,7 @@ async def run_auxiliary_review(
         try:
             report_action("auxiliar", "Consulta memoria del cliente", f"Cliente: {current_customer_id}")
             memory_result = await mcp_client.call_tool(
-                "obtener_memoria_cliente", {"cliente_id": current_customer_id}
+                "get_customer_memory", {"cliente_id": current_customer_id}
             )
             if not getattr(memory_result, "is_error", False):
                 customer_data["memoria_cliente"] = json.loads(mcp_result_to_text(memory_result))
@@ -913,7 +913,7 @@ async def run_auxiliary_review(
         try:
             report_action("auxiliar", "Consulta carrito", f"Cliente: {current_customer_id}")
             cart_result = await mcp_client.call_tool(
-                "ver_carrito", {"cliente_id": current_customer_id}
+                "view_cart", {"cliente_id": current_customer_id}
             )
             if not getattr(cart_result, "is_error", False):
                 customer_data["carrito"] = json.loads(mcp_result_to_text(cart_result))
@@ -962,7 +962,7 @@ async def run_auxiliary_review(
         read_tools = list(auxiliary_mcp_tools)
     read_tool_names = {tool.name for tool in read_tools}
     claude_tools = prepare_tools(read_tools)
-    search_tool = "buscar_complementos" if search_type == "complemento" else "buscar_sustitutos"
+    search_tool = "find_complement_candidates" if search_type == "complemento" else "find_substitute_candidates"
     messages = [{
         "role": "user",
         "content": json.dumps({
@@ -1061,7 +1061,7 @@ async def run_auxiliary_review(
                 return json.dumps({"ok": False, "error": "El auxiliar intentó repetir la búsqueda de candidatos."}, ensure_ascii=False)
 
             arguments = dict(block.input or {})
-            if block.name in {"buscar_complementos", "ver_carrito", "obtener_memoria_cliente"}:
+            if block.name in {"find_complement_candidates", "view_cart", "get_customer_memory"}:
                 arguments["cliente_id"] = current_customer_id
             try:
                 report_action(
@@ -1224,7 +1224,7 @@ async def run_tool(
 
     # Identifiers come from the session context,
     # never from a model decision.
-    if "cliente_id" in arguments or name == "registrar_decision":
+    if "cliente_id" in arguments or name == "record_decision":
         if not current_customer_id:
             return json.dumps({
                 "ok": False,
@@ -1235,15 +1235,15 @@ async def run_tool(
 
 
     if name in {
-        "proponer_producto_carrito",
-        "proponer_quitar_producto_carrito",
-        "confirmar_propuesta_carrito",
-        "confirmar_quitar_carrito",
-        "obtener_propuestas_pendientes",
+        "propose_cart_item",
+        "propose_cart_removal",
+        "confirm_cart_proposal",
+        "confirm_cart_removal",
+        "get_pending_proposals",
     }:
         arguments["conversacion_id"] = current_conversation_id
 
-    if name == "registrar_decision":
+    if name == "record_decision":
         if not current_conversation_id:
             return json.dumps({
                 "ok": False,
@@ -1254,14 +1254,14 @@ async def run_tool(
 
 
 
-    if name == "proponer_producto_carrito":
+    if name == "propose_cart_item":
         text = current_message.lower()
         arguments["reposicion_solicitada"] = bool(re.search(
             r"\b(reponer|reponerlo|reponerla|comprar|agregar|agreg[aá]r|sumar|llevar|quiero\s+(?:ese|esa|el|la|lo|la))\b",
             text,
         ))
 
-    if name in {"confirmar_propuesta_carrito", "confirmar_quitar_carrito"}:
+    if name in {"confirm_cart_proposal", "confirm_cart_removal"}:
 
         proposal_id = (
             arguments.get("propuesta_id")
@@ -1288,7 +1288,7 @@ async def run_tool(
         # Check that the proposal type matches the tool.
         expected_type = (
             "agregar"
-            if name == "confirmar_propuesta_carrito"
+            if name == "confirm_cart_proposal"
             else "quitar"
         )
 
@@ -1335,17 +1335,17 @@ async def run_tool(
             result_data = {}
 
         if session_read_data is not None and isinstance(result_data, dict):
-            if name == "ver_carrito" and result_data.get("ok") is True:
+            if name == "view_cart" and result_data.get("ok") is True:
                 session_read_data["carrito"] = result_data
-            elif name == "obtener_memoria_cliente" and result_data.get("ok") is True:
+            elif name == "get_customer_memory" and result_data.get("ok") is True:
                 session_read_data["memoria_cliente"] = result_data
-            elif name == "guardar_preferencia_cliente" and result_data.get("ok") is True:
+            elif name == "save_customer_preference" and result_data.get("ok") is True:
                 session_read_data["memoria_cliente"] = {
                     "ok": True,
                     "cliente_id": current_customer_id,
                     "memoria": result_data.get("memoria"),
                 }
-            elif name in {"confirmar_propuesta_carrito", "confirmar_quitar_carrito"} and result_data.get("ok") is True:
+            elif name in {"confirm_cart_proposal", "confirm_cart_removal"} and result_data.get("ok") is True:
                 session_read_data["carrito"] = {
                     "ok": True,
                     "cliente_id": current_customer_id,
@@ -1354,8 +1354,8 @@ async def run_tool(
 
         # Record new or retrieved proposals.
         if name in {
-            "proponer_producto_carrito",
-            "proponer_quitar_producto_carrito"
+            "propose_cart_item",
+            "propose_cart_removal"
         }:
             proposal_id = (
                 result_data.get("propuesta_id")
@@ -1366,7 +1366,7 @@ async def run_tool(
                 pending_proposals[proposal_id] = {
                     "tipo": (
                         "agregar"
-                        if name == "proponer_producto_carrito"
+                        if name == "propose_cart_item"
                         else "quitar"
                     ),
                     "sku": arguments.get("sku"),
@@ -1383,8 +1383,8 @@ async def run_tool(
 
         # Update the state after a successful confirmation.
         if name in {
-            "confirmar_propuesta_carrito",
-            "confirmar_quitar_carrito"
+            "confirm_cart_proposal",
+            "confirm_cart_removal"
         }:
             proposal_id = (
                 arguments.get("propuesta_id")
@@ -1419,7 +1419,7 @@ async def get_contact_context(mcp_client, conversation_id: str) -> dict:
     try:
         report_action("principal", "Consulta contacto programado", f"Conversación: {conversation_id}")
         result = await mcp_client.call_tool(
-            "obtener_contacto",
+            "get_contact",
             {"conversacion_id": conversation_id},
         )
         result_text = mcp_result_to_text(result)
@@ -1441,7 +1441,7 @@ async def get_contact_context(mcp_client, conversation_id: str) -> dict:
             try:
                 report_action("principal", "Consulta memoria del cliente", f"Cliente: {customer_id}")
                 memory_result = await mcp_client.call_tool(
-                    "obtener_memoria_cliente", {"cliente_id": customer_id}
+                    "get_customer_memory", {"cliente_id": customer_id}
                 )
                 memory_text = mcp_result_to_text(memory_result)
                 context["memoria_cliente"] = json.loads(memory_text)
@@ -1590,7 +1590,7 @@ async def respond(message: str | None, conversation_id: str) -> str:
             ]
             main_tools = [
                 h for h in listed_tools.tools
-                if h.name not in {"buscar_complementos", "buscar_sustitutos"}
+                if h.name not in {"find_complement_candidates", "find_substitute_candidates"}
             ]
             claude_tools = prepare_tools(main_tools)
             claude_tools.append(AUXILIARY_REVIEW_TOOL)
@@ -1620,7 +1620,7 @@ async def respond(message: str | None, conversation_id: str) -> str:
                     try:
                         report_action("principal", "Consulta propuestas pendientes", f"Cliente: {customer_id}")
                         pending_result = await mcp_client.call_tool(
-                            "obtener_propuestas_pendientes",
+                            "get_pending_proposals",
                             {
                                 "cliente_id": customer_id,
                                 "conversacion_id": conversation_id,

@@ -261,7 +261,7 @@ def _validate_purchasable_product(sku: str, quantity: int) -> tuple[dict | None,
 
 
 @mcp.tool()
-def obtener_cliente(cliente_id: str) -> dict:
+def get_customer(cliente_id: str) -> dict:
     """Obtiene los datos de un cliente a partir de su identificador."""
     customer = get_record(clientes, "cliente_id", cliente_id)
     if customer is None:
@@ -270,7 +270,7 @@ def obtener_cliente(cliente_id: str) -> dict:
 
 
 @mcp.tool()
-def obtener_contacto(conversacion_id: str) -> dict:
+def get_contact(conversacion_id: str) -> dict:
     """Obtiene el contacto programado y los productos propuestos para la conversación."""
     conversation = next((c for c in conversaciones if c["conversacion_id"] == conversacion_id), None)
     if conversation is None:
@@ -287,7 +287,7 @@ def obtener_contacto(conversacion_id: str) -> dict:
 
 
 @mcp.tool()
-def consultar_producto(sku: str) -> dict:
+def get_product(sku: str) -> dict:
     """Consulta la información de un producto del catálogo por SKU."""
     product = get_record(catalogo, "sku", sku)
     if product is None:
@@ -296,7 +296,7 @@ def consultar_producto(sku: str) -> dict:
 
 
 @mcp.tool()
-def consultar_stock(sku: str) -> dict:
+def get_stock(sku: str) -> dict:
     """Consulta las unidades disponibles de un producto."""
     availability = get_record(stock, "sku", sku)
     if availability is None:
@@ -309,7 +309,7 @@ def consultar_stock(sku: str) -> dict:
 
 
 @mcp.tool()
-def buscar_complementos(cliente_id: str, sku_original: str) -> str:
+def find_complement_candidates(cliente_id: str, sku_original: str) -> str:
     """Busca complementos y excluye subcategorías que el cliente ya compra habitualmente."""
 
     cliente_id = str(cliente_id).strip()
@@ -384,7 +384,7 @@ def buscar_complementos(cliente_id: str, sku_original: str) -> str:
 #####################################
 
 @mcp.tool()
-def buscar_sustitutos(sku_original: str) -> dict:
+def find_substitute_candidates(sku_original: str) -> dict:
     """
     Busca sustitutos técnicamente posibles para un producto.
 
@@ -454,7 +454,7 @@ def buscar_sustitutos(sku_original: str) -> dict:
         }
 
 
-        # Diagnostic: full response of buscar_sustitutos.
+        # Diagnostic: full response of find_substitute_candidates.
         print("\n[RESPUESTA COMPLETA DE BUSCAR_SUSTITUTOS]", file=sys.stderr)
         print(
             json.dumps(response, ensure_ascii=False, indent=2),
@@ -478,7 +478,7 @@ def buscar_sustitutos(sku_original: str) -> dict:
 #####################################
 
 @mcp.tool()
-def registrar_decision(
+def record_decision(
     conversacion_id: str,
     cliente_id: str,
     tipo_decision: str,
@@ -667,7 +667,7 @@ def registrar_decision(
 
 
 @mcp.tool()
-def ver_carrito(cliente_id: str) -> dict:
+def view_cart(cliente_id: str) -> dict:
     """Consulta el carrito persistente del cliente."""
     if not _customer_is_valid(cliente_id):
         return {"ok": False, "mensaje": "Cliente no encontrado."}
@@ -677,7 +677,7 @@ def ver_carrito(cliente_id: str) -> dict:
 
 
 @mcp.tool()
-def obtener_propuestas_pendientes(cliente_id: str, conversacion_id: str) -> dict:
+def get_pending_proposals(cliente_id: str, conversacion_id: str) -> dict:
     """Devuelve propuestas pendientes asociadas a un cliente y conversación."""
     if not _customer_is_valid(cliente_id):
         return {"ok": False, "mensaje": "Cliente no encontrado.", "propuestas": []}
@@ -711,7 +711,7 @@ def obtener_propuestas_pendientes(cliente_id: str, conversacion_id: str) -> dict
 
 
 @mcp.tool()
-def proponer_producto_carrito(cliente_id: str, sku: str, cantidad: int = 1, reposicion_solicitada: bool = False, conversacion_id: str = '') -> dict:
+def propose_cart_item(cliente_id: str, sku: str, cantidad: int = 1, reposicion_solicitada: bool = False, conversacion_id: str = '') -> dict:
     """Prepara una propuesta de agregar un producto; no modifica el carrito hasta confirmación explícita."""
     if not _customer_is_valid(cliente_id):
         return {"ok": False, "mensaje": "Cliente no encontrado."}
@@ -837,7 +837,7 @@ def proponer_producto_carrito(cliente_id: str, sku: str, cantidad: int = 1, repo
 
 
 @mcp.tool()
-def confirmar_propuesta_carrito(propuesta_id: str, confirmacion_explicita: bool = False, conversacion_id: str = '') -> dict:
+def confirm_cart_proposal(propuesta_id: str, confirmacion_explicita: bool = False, conversacion_id: str = '') -> dict:
     """Confirma una propuesta pendiente. El agente solo puede pasar true tras validar el mensaje literal del cliente."""
     if confirmacion_explicita is not True:
         return {"ok": False, "mensaje": "Falta confirmación explícita del cliente; el carrito no fue modificado."}
@@ -893,7 +893,7 @@ def confirmar_propuesta_carrito(propuesta_id: str, confirmacion_explicita: bool 
 
 
 @mcp.tool()
-def proponer_quitar_producto_carrito(cliente_id: str, sku: str, conversacion_id: str = '') -> dict:
+def propose_cart_removal(cliente_id: str, sku: str, conversacion_id: str = '') -> dict:
     """Crea una propuesta para quitar un producto; requiere confirmación posterior."""
     if not _customer_is_valid(cliente_id):
         return {"ok": False, "mensaje": "Cliente no encontrado."}
@@ -911,7 +911,7 @@ def proponer_quitar_producto_carrito(cliente_id: str, sku: str, conversacion_id:
 
 
 @mcp.tool()
-def confirmar_quitar_carrito(propuesta_id: str, confirmacion_explicita: bool = False, conversacion_id: str = '') -> dict:
+def confirm_cart_removal(propuesta_id: str, confirmacion_explicita: bool = False, conversacion_id: str = '') -> dict:
     """Confirma quitar un artículo del carrito tras confirmación explícita."""
     if confirmacion_explicita is not True:
         return {"ok": False, "mensaje": "Falta confirmación explícita; el carrito no fue modificado."}
@@ -940,7 +940,7 @@ def confirmar_quitar_carrito(propuesta_id: str, confirmacion_explicita: bool = F
 
 
 @mcp.tool()
-def obtener_memoria_cliente(cliente_id: str) -> dict:
+def get_customer_memory(cliente_id: str) -> dict:
     """Consulta preferencias, restricciones y estado de contacto guardados del cliente."""
     if not _customer_is_valid(cliente_id):
         return {"ok": False, "mensaje": "Cliente no encontrado."}
@@ -950,7 +950,7 @@ def obtener_memoria_cliente(cliente_id: str) -> dict:
 
 
 @mcp.tool()
-def guardar_preferencia_cliente(cliente_id: str, tipo: str, valor: str) -> dict:
+def save_customer_preference(cliente_id: str, tipo: str, valor: str) -> dict:
 
     """
     Guarda información expresada explícitamente por el cliente en su memoria persistente.
