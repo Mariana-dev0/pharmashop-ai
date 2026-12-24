@@ -94,7 +94,7 @@ def run_turn(message: str | None, conversation_id: str) -> tuple[str, str]:
     output = io.StringIO()
     try:
         with redirect_stdout(output):
-            response = anyio.run(agente.responder, message, conversation_id)
+            response = anyio.run(agente.respond, message, conversation_id)
         error = ""
     except Exception as exc:
         response = "No se pudo procesar el turno. Revisá el detalle de actividad."
@@ -103,10 +103,10 @@ def run_turn(message: str | None, conversation_id: str) -> tuple[str, str]:
 
 
 async def look_up_cart_async(customer_id: str) -> str:
-    params = agente.crear_parametros_servidor()
+    params = agente.create_server_params()
     async with Client(params) as mcp_client:
         result = await mcp_client.call_tool("ver_carrito", {"cliente_id": customer_id})
-        return agente.resultado_mcp_a_texto(result)
+        return agente.mcp_result_to_text(result)
 
 
 def look_up_cart(customer_id: str) -> dict | str:
@@ -122,7 +122,7 @@ def look_up_cart(customer_id: str) -> dict | str:
 
 def verified_cart_in_turn(conversation_id: str):
     """Return the cart the agent already looked up in the current turn."""
-    session = agente.SESIONES.get(conversation_id, {})
+    session = agente.SESSIONS.get(conversation_id, {})
     read_data = session.get("datos_lectura", {})
     return read_data.get("carrito") if isinstance(read_data, dict) else None
 
@@ -199,7 +199,7 @@ with st.sidebar:
         st.info("Conversación finalizada. El historial queda visible en pantalla.")
 
     if start_pressed:
-        if selected_conversation in agente.SESIONES:
+        if selected_conversation in agente.SESSIONS:
             st.error("Esta conversación ya fue iniciada en este proceso. Elegí otra o reiniciá Streamlit para repetirla.")
         else:
             with st.spinner("El Personal Shopper está iniciando el contacto..."):
@@ -207,7 +207,7 @@ with st.sidebar:
             add_activity(output)
             st.session_state.historial.append({"role": "assistant", "content": response})
             st.session_state.conversacion_activa = True
-            session = agente.SESIONES.get(selected_conversation, {})
+            session = agente.SESSIONS.get(selected_conversation, {})
             context = session.get("contexto", {})
             st.session_state.contexto_contacto = context
             st.session_state.cliente_id = context.get("cliente_id")

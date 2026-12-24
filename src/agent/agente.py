@@ -639,7 +639,7 @@ MEMORIA Y PERSONALIZACIÓN:
 
 # Historiales y contexto en memoria, separados por conversación.
 # Se pierden al reiniciar el proceso.
-SESIONES: dict[str, dict] = {}
+SESSIONS: dict[str, dict] = {}
 
 
 def report_action(agent: str, action: str, detail: str = "", status: str = "") -> None:
@@ -665,7 +665,7 @@ def create_anthropic_client() -> AsyncAnthropic:
     return AsyncAnthropic()
 
 
-def crear_parametros_servidor() -> StdioServerParameters:
+def create_server_params() -> StdioServerParameters:
     """Defines how to start our MCP server."""
     return StdioServerParameters(
         command=str(ROOT_DIR / ".venv" / "bin" / "python"),
@@ -700,18 +700,18 @@ def prepare_tools(mcp_tools: list) -> list[dict]:
 # 3. Execution and normalization of MCP tools
 # --------------------------------------------------
 
-def resultado_mcp_a_texto(resultado) -> str:
+def mcp_result_to_text(result) -> str:
     """Converts the content of an MCP response to text."""
     parts = []
 
-    for content in getattr(resultado, "content", []) or []:
+    for content in getattr(result, "content", []) or []:
         text = getattr(content, "text", None)
         parts.append(text if text is not None else str(content))
 
     if parts:
         return "\n".join(parts)
 
-    structured_content = getattr(resultado, "structuredContent", None)
+    structured_content = getattr(result, "structuredContent", None)
     if structured_content is not None:
         return json.dumps(structured_content, ensure_ascii=False)
 
@@ -905,7 +905,7 @@ async def run_auxiliary_review(
                 "obtener_memoria_cliente", {"cliente_id": current_customer_id}
             )
             if not getattr(memory_result, "is_error", False):
-                customer_data["memoria_cliente"] = json.loads(resultado_mcp_a_texto(memory_result))
+                customer_data["memoria_cliente"] = json.loads(mcp_result_to_text(memory_result))
         except Exception:
             customer_data["memoria_cliente"] = None
 
@@ -916,7 +916,7 @@ async def run_auxiliary_review(
                 "ver_carrito", {"cliente_id": current_customer_id}
             )
             if not getattr(cart_result, "is_error", False):
-                customer_data["carrito"] = json.loads(resultado_mcp_a_texto(cart_result))
+                customer_data["carrito"] = json.loads(mcp_result_to_text(cart_result))
         except Exception:
             customer_data["carrito"] = None
 
@@ -950,7 +950,7 @@ async def run_auxiliary_review(
 
     ####################################
 
-    # Reuse the MCP inventory obtained by responder(). list_tools is only
+    # Reuse the MCP inventory obtained by respond(). list_tools is only
     # queried as a fallback for independent calls to this function.
     if auxiliary_mcp_tools is None:
         mcp_tools = await mcp_client.list_tools()
@@ -1070,7 +1070,7 @@ async def run_auxiliary_review(
                     f"Herramienta: {block.name} | SKU original: {original_sku}",
                 )
                 mcp_result = await mcp_client.call_tool(block.name, arguments)
-                result_text = resultado_mcp_a_texto(mcp_result)
+                result_text = mcp_result_to_text(mcp_result)
                 if getattr(mcp_result, "is_error", False):
                     return json.dumps({"ok": False, "error": f"Falló {block.name}: {result_text}"}, ensure_ascii=False)
 
@@ -1322,7 +1322,7 @@ async def run_tool(
 
 
         result = await mcp_client.call_tool(name, arguments)
-        text = resultado_mcp_a_texto(result)
+        text = mcp_result_to_text(result)
 
         if getattr(result, "is_error", False):
             report_action("principal", "Herramienta finalizada", name, "Error MCP")
@@ -1422,7 +1422,7 @@ async def get_contact_context(mcp_client, conversation_id: str) -> dict:
             "obtener_contacto",
             {"conversacion_id": conversation_id},
         )
-        result_text = resultado_mcp_a_texto(result)
+        result_text = mcp_result_to_text(result)
 
         if getattr(result, "is_error", False):
             return {
@@ -1443,7 +1443,7 @@ async def get_contact_context(mcp_client, conversation_id: str) -> dict:
                 memory_result = await mcp_client.call_tool(
                     "obtener_memoria_cliente", {"cliente_id": customer_id}
                 )
-                memory_text = resultado_mcp_a_texto(memory_result)
+                memory_text = mcp_result_to_text(memory_result)
                 context["memoria_cliente"] = json.loads(memory_text)
             except Exception as error:
                 context["memoria_cliente"] = {"ok": False, "error": str(error)}
@@ -1542,40 +1542,40 @@ def content_without_thinking(response):
 # 5. Conversation loop with Claude
 # --------------------------------------------------
 
-async def responder(mensaje: str | None, conversacion_id: str) -> str:
+async def respond(message: str | None, conversation_id: str) -> str:
     """
     Starts a proactive contact or processes a customer reply.
 
     First call:
-        responder(None, "V04")
+        respond(None, "V04")
 
     Subsequent calls:
-        responder("Sí, dale, mandame ese.", "V04")
+        respond("Sí, dale, mandame ese.", "V04")
     """
-    conversacion_id = conversacion_id.strip()
+    conversation_id = conversation_id.strip()
 
-    if not conversacion_id:
+    if not conversation_id:
         return "Necesito un identificador de conversación válido."
 
-    is_start = conversacion_id not in SESIONES
+    is_start = conversation_id not in SESSIONS
     report_action(
         "principal",
         "Inicia atención de conversación" if is_start else "Continúa atención de conversación",
-        f"Conversación: {conversacion_id}",
+        f"Conversación: {conversation_id}",
     )
 
     # A new conversation must start without a customer message.
-    if is_start and mensaje is not None and mensaje.strip():
+    if is_start and message is not None and message.strip():
         return (
             "Esta conversación todavía no fue iniciada. "
             "Primero debe generarse el contacto proactivo."
         )
 
     # An existing conversation needs a customer message.
-    if not is_start and (mensaje is None or not mensaje.strip()):
+    if not is_start and (message is None or not message.strip()):
         return "Necesito el mensaje del cliente para continuar la conversación."
 
-    server_params = crear_parametros_servidor()
+    server_params = create_server_params()
 
     async with create_anthropic_client() as anthropic_client:
         async with Client(server_params) as mcp_client:
@@ -1611,7 +1611,7 @@ async def responder(mensaje: str | None, conversacion_id: str) -> str:
             # Initialize context and history on the first call.
             if is_start:
                 context = await get_contact_context(
-                    mcp_client, conversacion_id
+                    mcp_client, conversation_id
                 )
 
                 customer_id = str(context.get("cliente_id", "")).strip()
@@ -1623,10 +1623,10 @@ async def responder(mensaje: str | None, conversacion_id: str) -> str:
                             "obtener_propuestas_pendientes",
                             {
                                 "cliente_id": customer_id,
-                                "conversacion_id": conversacion_id,
+                                "conversacion_id": conversation_id,
                             },
                         )
-                        pending_json = json.loads(resultado_mcp_a_texto(pending_result))
+                        pending_json = json.loads(mcp_result_to_text(pending_result))
                         if pending_json.get("ok") is True:
                             for proposal in pending_json.get("propuestas", []):
                                 proposal_id = str(proposal.get("propuesta_id", "")).strip()
@@ -1636,7 +1636,7 @@ async def responder(mensaje: str | None, conversacion_id: str) -> str:
                                         "sku": proposal.get("sku"),
                                         "cantidad": proposal.get("cantidad"),
                                         "estado": "pendiente",
-                                        "conversacion_id": conversacion_id,
+                                        "conversacion_id": conversation_id,
                                     }
                     except Exception as error:
                         print(f"[ADVERTENCIA] No se pudieron recuperar propuestas pendientes: {error}")
@@ -1649,7 +1649,7 @@ async def responder(mensaje: str | None, conversacion_id: str) -> str:
                 print("\n[DIAGNÓSTICO CONTEXTO DE CONTACTO]")
                 print(json.dumps(context, ensure_ascii=False, indent=2))
 
-                SESIONES[conversacion_id] = {
+                SESSIONS[conversation_id] = {
                     "contexto": context,
                     "system": build_system_with_context(context),
                     "messages": [],
@@ -1660,7 +1660,7 @@ async def responder(mensaje: str | None, conversacion_id: str) -> str:
                     },
                 }
 
-            session = SESIONES[conversacion_id]
+            session = SESSIONS[conversation_id]
             messages = session["messages"]
 
             # Read cache valid only for this turn. Prevents reusing an old
@@ -1691,8 +1691,8 @@ async def responder(mensaje: str | None, conversacion_id: str) -> str:
                 current_validation_message = ""
 
             else:
-                message_for_model = mensaje
-                current_validation_message = mensaje
+                message_for_model = message
+                current_validation_message = message
 
             messages.append({
                 "role": "user",
@@ -1778,7 +1778,7 @@ async def responder(mensaje: str | None, conversacion_id: str) -> str:
                         current_customer_id=str(
                             session.get("contexto", {}).get("cliente_id", "")
                         ),
-                        current_conversation_id=conversacion_id,
+                        current_conversation_id=conversation_id,
                         current_message=current_validation_message,
                         pending_proposals=session["propuestas_pendientes"],
                         anthropic_client=anthropic_client,
@@ -1823,7 +1823,7 @@ async def main():
         # Start the proactive contact.
         print(f"\nIniciando contacto: {conversation_id}")
 
-        response = await responder(None, conversation_id)
+        response = await respond(None, conversation_id)
         print(f"\nAsistente: {response}\n")
 
     except Exception:
@@ -1849,7 +1849,7 @@ async def main():
                 conversation_id = new_id
 
                 try:
-                    response = await responder(None, conversation_id)
+                    response = await respond(None, conversation_id)
                     print(f"\nAsistente: {response}\n")
                 except Exception:
                     import traceback
@@ -1861,7 +1861,7 @@ async def main():
             continue
 
         try:
-            response = await responder(message, conversation_id)
+            response = await respond(message, conversation_id)
             print(f"\nAsistente: {response}\n")
 
         except Exception:
