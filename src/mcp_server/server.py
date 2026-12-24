@@ -262,7 +262,7 @@ def _validate_purchasable_product(sku: str, quantity: int) -> tuple[dict | None,
 
 @mcp.tool()
 def get_customer(cliente_id: str) -> dict:
-    """Obtiene los datos de un cliente a partir de su identificador."""
+    """Gets a customer's data from their identifier."""
     customer = get_record(clientes, "cliente_id", cliente_id)
     if customer is None:
         return {"encontrado": False, "mensaje": f"No existe el cliente {cliente_id}."}
@@ -271,7 +271,7 @@ def get_customer(cliente_id: str) -> dict:
 
 @mcp.tool()
 def get_contact(conversacion_id: str) -> dict:
-    """Obtiene el contacto programado y los productos propuestos para la conversación."""
+    """Gets the scheduled contact and the proposed products for the conversation."""
     conversation = next((c for c in conversaciones if c["conversacion_id"] == conversacion_id), None)
     if conversation is None:
         return {"encontrado": False, "mensaje": f"No existe la conversación {conversacion_id}."}
@@ -288,7 +288,7 @@ def get_contact(conversacion_id: str) -> dict:
 
 @mcp.tool()
 def get_product(sku: str) -> dict:
-    """Consulta la información de un producto del catálogo por SKU."""
+    """Looks up a catalog product's information by SKU."""
     product = get_record(catalogo, "sku", sku)
     if product is None:
         return {"encontrado": False, "mensaje": f"No existe el producto {sku}."}
@@ -297,7 +297,7 @@ def get_product(sku: str) -> dict:
 
 @mcp.tool()
 def get_stock(sku: str) -> dict:
-    """Consulta las unidades disponibles de un producto."""
+    """Looks up a product's available units."""
     availability = get_record(stock, "sku", sku)
     if availability is None:
         return {"encontrado": False, "mensaje": f"No hay información de stock para {sku}."}
@@ -310,7 +310,7 @@ def get_stock(sku: str) -> dict:
 
 @mcp.tool()
 def find_complement_candidates(cliente_id: str, sku_original: str) -> str:
-    """Busca complementos y excluye subcategorías que el cliente ya compra habitualmente."""
+    """Finds complement candidates and excludes subcategories the customer already usually buys."""
 
     cliente_id = str(cliente_id).strip()
     sku_original = str(sku_original).strip()
@@ -386,10 +386,10 @@ def find_complement_candidates(cliente_id: str, sku_original: str) -> str:
 @mcp.tool()
 def find_substitute_candidates(sku_original: str) -> dict:
     """
-    Busca sustitutos técnicamente posibles para un producto.
+    Finds substitutes that are technically possible for a product.
 
-    Devuelve los datos del producto original y los candidatos
-    para que el agente pueda validar necesidad, talle y FPS.
+    Returns the original product's data and the candidates
+    so the agent can validate `necesidad`, `talle` (diaper size), and FPS.
     """
     sku_original = str(sku_original).strip()
 
@@ -491,22 +491,22 @@ def record_decision(
     explicacion_cliente: str = "",
 ) -> dict:
     """
-    Registra una decisión tomada por el agente durante una conversación.
+    Records a decision made by the agent during a conversation.
 
-    Tipos de decisión:
+    Decision types:
     - reposicion
     - sustituto
     - complemento
     - derivacion
     - sin_oferta
 
-    Resultados:
+    Results:
     - recomendado
     - sin_candidato_valido
     - derivado
 
-    El SKU elegido, cuando existe, debe pertenecer a los candidatos
-    evaluados, excepto en una reposición.
+    The chosen SKU, when one exists, must belong to the evaluated
+    candidates, except in a replenishment.
     """
 
     conversacion_id = str(conversacion_id).strip()
@@ -668,7 +668,7 @@ def record_decision(
 
 @mcp.tool()
 def view_cart(cliente_id: str) -> dict:
-    """Consulta el carrito persistente del cliente."""
+    """Looks up the customer's persistent cart."""
     if not _customer_is_valid(cliente_id):
         return {"ok": False, "mensaje": "Cliente no encontrado."}
     with _LOCK:
@@ -678,7 +678,7 @@ def view_cart(cliente_id: str) -> dict:
 
 @mcp.tool()
 def get_pending_proposals(cliente_id: str, conversacion_id: str) -> dict:
-    """Devuelve propuestas pendientes asociadas a un cliente y conversación."""
+    """Returns pending proposals associated with a customer and conversation."""
     if not _customer_is_valid(cliente_id):
         return {"ok": False, "mensaje": "Cliente no encontrado.", "propuestas": []}
     conversacion_id = str(conversacion_id).strip()
@@ -712,7 +712,7 @@ def get_pending_proposals(cliente_id: str, conversacion_id: str) -> dict:
 
 @mcp.tool()
 def propose_cart_item(cliente_id: str, sku: str, cantidad: int = 1, reposicion_solicitada: bool = False, conversacion_id: str = '') -> dict:
-    """Prepara una propuesta de agregar un producto; no modifica el carrito hasta confirmación explícita."""
+    """Prepares a proposal to add a product; does not modify the cart until explicit confirmation."""
     if not _customer_is_valid(cliente_id):
         return {"ok": False, "mensaje": "Cliente no encontrado."}
     if not _conversation_belongs_to_customer(conversacion_id, cliente_id):
@@ -838,7 +838,7 @@ def propose_cart_item(cliente_id: str, sku: str, cantidad: int = 1, reposicion_s
 
 @mcp.tool()
 def confirm_cart_proposal(propuesta_id: str, confirmacion_explicita: bool = False, conversacion_id: str = '') -> dict:
-    """Confirma una propuesta pendiente. El agente solo puede pasar true tras validar el mensaje literal del cliente."""
+    """Confirms a pending proposal. The agent may only pass true after validating the customer's literal message."""
     if confirmacion_explicita is not True:
         return {"ok": False, "mensaje": "Falta confirmación explícita del cliente; el carrito no fue modificado."}
     with _LOCK:
@@ -894,7 +894,7 @@ def confirm_cart_proposal(propuesta_id: str, confirmacion_explicita: bool = Fals
 
 @mcp.tool()
 def propose_cart_removal(cliente_id: str, sku: str, conversacion_id: str = '') -> dict:
-    """Crea una propuesta para quitar un producto; requiere confirmación posterior."""
+    """Creates a proposal to remove a product; requires later confirmation."""
     if not _customer_is_valid(cliente_id):
         return {"ok": False, "mensaje": "Cliente no encontrado."}
     if not _conversation_belongs_to_customer(conversacion_id, cliente_id):
@@ -912,7 +912,7 @@ def propose_cart_removal(cliente_id: str, sku: str, conversacion_id: str = '') -
 
 @mcp.tool()
 def confirm_cart_removal(propuesta_id: str, confirmacion_explicita: bool = False, conversacion_id: str = '') -> dict:
-    """Confirma quitar un artículo del carrito tras confirmación explícita."""
+    """Confirms removing an item from the cart after explicit confirmation."""
     if confirmacion_explicita is not True:
         return {"ok": False, "mensaje": "Falta confirmación explícita; el carrito no fue modificado."}
     with _LOCK:
@@ -941,7 +941,7 @@ def confirm_cart_removal(propuesta_id: str, confirmacion_explicita: bool = False
 
 @mcp.tool()
 def get_customer_memory(cliente_id: str) -> dict:
-    """Consulta preferencias, restricciones y estado de contacto guardados del cliente."""
+    """Looks up the customer's saved preferences, restrictions, and contact status."""
     if not _customer_is_valid(cliente_id):
         return {"ok": False, "mensaje": "Cliente no encontrado."}
     with _LOCK:
@@ -953,20 +953,20 @@ def get_customer_memory(cliente_id: str) -> dict:
 def save_customer_preference(cliente_id: str, tipo: str, valor: str) -> dict:
 
     """
-    Guarda información expresada explícitamente por el cliente en su memoria persistente.
+    Saves information the customer explicitly expressed in their persistent memory.
 
-    Tipos permitidos:
-    - preferencia: gustos o características que el cliente busca en los productos.
-    - restriccion: ingredientes, características o productos que el cliente
-      quiere o necesita evitar.
-    - no_contactar: solicitud explícita del cliente de no recibir más contactos
-      de la farmacia.
+    Allowed types:
+    - preferencia: tastes or characteristics the customer looks for in products.
+    - restriccion: ingredients, characteristics, or products the customer
+      wants or needs to avoid.
+    - no_contactar: explicit request from the customer not to receive
+      any further contacts from the pharmacy.
 
-    Parámetros:
-    - cliente_id: identificador del cliente.
-    - tipo: preferencia, restriccion o no_contactar.
-    - valor: descripción de la preferencia o restricción expresada.
-      Para no_contactar, puede enviarse una cadena vacía.
+    Parameters:
+    - cliente_id: identifier of the customer.
+    - tipo: preferencia, restriccion or no_contactar.
+    - valor: description of the expressed preference or restriction.
+      For no_contactar, an empty string may be sent.
     """
 
 
