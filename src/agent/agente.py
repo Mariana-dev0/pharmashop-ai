@@ -28,26 +28,26 @@ AUXILIARY_READ_TOOLS = {
 }
 
 AUXILIARY_REVIEW_TOOL = {
-    "name": "revisar_candidatos",
+    "name": "review_candidates",
     "description": (
-        "Solicita al agente auxiliar que busque y revise candidatos de "
-        "complemento o sustitución según las reglas de la farmacia. "
-        "Devuelve una evaluación estructurada; no modifica datos."
+        "Asks the auxiliary agent to search for and review complement or "
+        "substitute candidates according to the pharmacy's rules. "
+        "Returns a structured evaluation; does not modify data."
     ),
     "input_schema": {
         "type": "object",
         "properties": {
-            "tipo_busqueda": {
+            "search_type": {
                 "type": "string",
                 "enum": ["complemento", "sustituto"],
-                "description": "Tipo de evaluación que se necesita."
+                "description": "Type of evaluation needed."
             },
-            "sku_original": {
+            "original_sku": {
                 "type": "string",
-                "description": "SKU del producto que se repone o complementa."
+                "description": "SKU of the product being replenished or complemented."
             }
         },
-        "required": ["tipo_busqueda", "sku_original"]
+        "required": ["search_type", "original_sku"]
     }
 }
 
@@ -242,7 +242,7 @@ aunque el producto tenga stock:
 - Informá que el producto habitual tiene stock, pero que no lo ofrecés
   porque no respeta una restricción/preferencia registrada.
 - No crees una propuesta para ese producto ni preguntes si desea recibirlo.
-- Utilizá revisar_candidatos con tipo_busqueda="sustituto".
+- Utilizá review_candidates con search_type="sustituto".
 - Evaluá exclusivamente el resultado estructurado del auxiliar.
 - Si devuelve un SKU recomendado válido, utilizá directamente el SKU y
   `producto_recomendado` devueltos. No consultes productos candidatos uno por
@@ -253,7 +253,7 @@ aunque el producto tenga stock:
 Si el producto programado no tiene stock:
 - Informá que el producto habitual está agotado.
 - No crees una propuesta para el producto agotado.
-- Utilizá revisar_candidatos con tipo_busqueda="sustituto".
+- Utilizá review_candidates con search_type="sustituto".
 - Tomá el resultado estructurado del auxiliar como evaluación interna.
 - Si devuelve un SKU recomendado y `producto_recomendado` incluye nombre,
   precio y stock, usá esos datos sin volver a consultar catálogo/stock.
@@ -446,19 +446,19 @@ GESTIÓN DE PROPUESTAS Y CONFIRMACIONES:
 COMPLEMENTOS Y SUSTITUTOS:
 
 - Cuando corresponda evaluar complementos, utilizá la herramienta
-  revisar_candidatos con tipo_busqueda="complemento".
+  review_candidates con search_type="complemento".
 - Utilizá exclusivamente los candidatos devueltos por el auxiliar.
   Nunca inventes ni agregues productos que no estén en la lista.
 - Podés proponer como máximo un complemento por vez.
 - Antes de ofrecer un complemento:
-  1. Usá el stock devuelto por revisar_candidatos. La herramienta
+  1. Usá el stock devuelto por review_candidates. La herramienta
      propose_cart_item vuelve a validar el stock al crear la propuesta.
   2. Descartá medicamentos y fórmulas infantiles.
   3. Descartá productos que ya estén en el carrito.
   4. Verificá que respete las preferencias y restricciones del cliente.
 - Si no hay ningún candidato adecuado, no ofrezcas un complemento.
 - Cuando el producto original no tenga stock y corresponda buscar una
-  alternativa, utilizá revisar_candidatos con tipo_busqueda="sustituto".
+  alternativa, utilizá review_candidates con search_type="sustituto".
 - Utilizá exclusivamente los candidatos devueltos por el auxiliar.
 - El auxiliar evalúa todos los candidatos y devuelve un único SKU válido
   o informa que no encontró ninguno.
@@ -1175,11 +1175,11 @@ async def run_tool(
 ) -> str:
     """Runs an MCP tool or the internal review of the auxiliary agent."""
     action_detail = json.dumps(arguments or {}, ensure_ascii=False)
-    if name == "revisar_candidatos":
+    if name == "review_candidates":
         report_action(
             "principal",
             "Delega revisión al agente auxiliar",
-            f"Tipo: {(arguments or {}).get('tipo_busqueda')} | SKU: {(arguments or {}).get('sku_original')}",
+            f"Tipo: {(arguments or {}).get('search_type')} | SKU: {(arguments or {}).get('original_sku')}",
         )
     else:
         report_action(
@@ -1196,14 +1196,14 @@ async def run_tool(
 
 
 
-    if name == "revisar_candidatos":
+    if name == "review_candidates":
         if anthropic_client is None:
             return json.dumps({"ok": False, "error": "No se pudo iniciar el auxiliar."}, ensure_ascii=False)
         auxiliary_result = await run_auxiliary_review(
             anthropic_client=anthropic_client,
             mcp_client=mcp_client,
-            search_type=arguments.get("tipo_busqueda", ""),
-            original_sku=str(arguments.get("sku_original", "")).strip(),
+            search_type=arguments.get("search_type", ""),
+            original_sku=str(arguments.get("original_sku", "")).strip(),
             current_customer_id=current_customer_id,
             # Pass the shared dictionary, not a copy: if the auxiliary agent
             # needs to read memory/cart, the main agent reuses that data.
