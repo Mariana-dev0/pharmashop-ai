@@ -261,20 +261,20 @@ def _validate_purchasable_product(sku: str, quantity: int) -> tuple[dict | None,
 
 
 @mcp.tool()
-def get_customer(cliente_id: str) -> dict:
+def get_customer(customer_id: str) -> dict:
     """Gets a customer's data from their identifier."""
-    customer = get_record(clientes, "cliente_id", cliente_id)
+    customer = get_record(clientes, "cliente_id", customer_id)
     if customer is None:
-        return {"encontrado": False, "mensaje": f"No existe el cliente {cliente_id}."}
+        return {"encontrado": False, "mensaje": f"No existe el cliente {customer_id}."}
     return {"encontrado": True, "cliente": customer}
 
 
 @mcp.tool()
-def get_contact(conversacion_id: str) -> dict:
+def get_contact(conversation_id: str) -> dict:
     """Gets the scheduled contact and the proposed products for the conversation."""
-    conversation = next((c for c in conversaciones if c["conversacion_id"] == conversacion_id), None)
+    conversation = next((c for c in conversaciones if c["conversacion_id"] == conversation_id), None)
     if conversation is None:
-        return {"encontrado": False, "mensaje": f"No existe la conversación {conversacion_id}."}
+        return {"encontrado": False, "mensaje": f"No existe la conversación {conversation_id}."}
     customer_id, contact_date = conversation["cliente_id"], conversation["fecha"]
     contacts = cronograma[(cronograma["cliente_id"].astype(str) == customer_id) & (cronograma["fecha"].astype(str).str[:10] == contact_date)]
     if contacts.empty:
@@ -283,7 +283,7 @@ def get_contact(conversacion_id: str) -> dict:
     for _, contact in contacts.iterrows():
         for sku in split_skus(contact["skus"]):
             products.append({"sku": sku, "producto": get_record(catalogo, "sku", sku), "stock": get_record(stock, "sku", sku)})
-    return {"encontrado": True, "conversacion_id": conversacion_id, "cliente_id": customer_id, "fecha": contact_date, "motivo": contacts.iloc[0]["motivo"], "productos": products}
+    return {"encontrado": True, "conversacion_id": conversation_id, "cliente_id": customer_id, "fecha": contact_date, "motivo": contacts.iloc[0]["motivo"], "productos": products}
 
 
 @mcp.tool()
@@ -309,18 +309,18 @@ def get_stock(sku: str) -> dict:
 
 
 @mcp.tool()
-def find_complement_candidates(cliente_id: str, sku_original: str) -> str:
+def find_complement_candidates(customer_id: str, original_sku: str) -> str:
     """Finds complement candidates and excludes subcategories the customer already usually buys."""
 
-    cliente_id = str(cliente_id).strip()
-    sku_original = str(sku_original).strip()
+    customer_id = str(customer_id).strip()
+    original_sku = str(original_sku).strip()
 
-    if not _customer_is_valid(cliente_id):
+    if not _customer_is_valid(customer_id):
         return json.dumps({
             "error": "Cliente inexistente o inválido."
         }, ensure_ascii=False)
 
-    if get_record(catalogo, "sku", sku_original) is None:
+    if get_record(catalogo, "sku", original_sku) is None:
         return json.dumps({
             "error": "El producto original no existe en el catálogo."
         }, ensure_ascii=False)
@@ -328,7 +328,7 @@ def find_complement_candidates(cliente_id: str, sku_original: str) -> str:
     candidates = calculate_complements(
         purchases=lineas,
         catalog=catalogo,
-        original_sku=sku_original,
+        original_sku=original_sku,
         min_tickets=parametros_complementos["tickets_minimos"],
         max_candidates=parametros_complementos["candidatos"],
     )
@@ -341,7 +341,7 @@ def find_complement_candidates(cliente_id: str, sku_original: str) -> str:
 
     # SKUs of products the customer usually buys.
     customer_cycles = ciclos[
-        ciclos["cliente_id"].astype(str) == cliente_id
+        ciclos["cliente_id"].astype(str) == customer_id
     ]
 
     usual_skus = set(
@@ -384,30 +384,30 @@ def find_complement_candidates(cliente_id: str, sku_original: str) -> str:
 #####################################
 
 @mcp.tool()
-def find_substitute_candidates(sku_original: str) -> dict:
+def find_substitute_candidates(original_sku: str) -> dict:
     """
     Finds substitutes that are technically possible for a product.
 
     Returns the original product's data and the candidates
     so the agent can validate `necesidad`, `talle` (diaper size), and FPS.
     """
-    sku_original = str(sku_original).strip()
+    original_sku = str(original_sku).strip()
 
     # Retrieve the full original product.
-    original_product = get_record(catalogo, "sku", sku_original)
+    original_product = get_record(catalogo, "sku", original_sku)
 
     if original_product is None:
         return {
             "encontrado": False,
-            "sku_original": sku_original,
+            "sku_original": original_sku,
             "producto_original": None,
             "candidatos": [],
-            "mensaje": f"No existe el producto {sku_original} en el catálogo.",
+            "mensaje": f"No existe el producto {original_sku} en el catálogo.",
         }
 
     try:
         result = calcular_sustitutos(
-            original_sku=sku_original,
+            original_sku=original_sku,
             catalog=catalogo,
             stock=stock,
             content_tolerance=float(
@@ -439,7 +439,7 @@ def find_substitute_candidates(sku_original: str) -> dict:
         ################
         response = {
             "encontrado": True,
-            "sku_original": sku_original,
+            "sku_original": original_sku,
             "producto_original": original_compact,
             "cantidad_candidatos": len(candidates),
             "candidatos": candidates,
@@ -470,7 +470,7 @@ def find_substitute_candidates(sku_original: str) -> dict:
     except (KeyError, TypeError, ValueError) as error:
         return {
             "encontrado": False,
-            "sku_original": sku_original,
+            "sku_original": original_sku,
             "producto_original": _compact_candidate(original_product),
             "candidatos": [],
             "mensaje": f"No se pudieron calcular los sustitutos: {error}",
@@ -479,16 +479,16 @@ def find_substitute_candidates(sku_original: str) -> dict:
 
 @mcp.tool()
 def record_decision(
-    conversacion_id: str,
-    cliente_id: str,
-    tipo_decision: str,
-    resultado: str,
-    reglas_aplicadas: list[str],
-    sku_original: str = "",
-    candidatos_evaluados: list[str] = None,
-    sku_elegido: str = "",
-    criterios: list[str] = None,
-    explicacion_cliente: str = "",
+    conversation_id: str,
+    customer_id: str,
+    decision_type: str,
+    outcome: str,
+    applied_rules: list[str],
+    original_sku: str = "",
+    evaluated_candidates: list[str] = None,
+    chosen_sku: str = "",
+    criteria: list[str] = None,
+    customer_explanation: str = "",
 ) -> dict:
     """
     Records a decision made by the agent during a conversation.
@@ -509,30 +509,30 @@ def record_decision(
     candidates, except in a replenishment.
     """
 
-    conversacion_id = str(conversacion_id).strip()
-    cliente_id = str(cliente_id).strip()
-    tipo_decision = normalize_text(tipo_decision)
-    resultado = normalize_text(resultado)
+    conversation_id = str(conversation_id).strip()
+    customer_id = str(customer_id).strip()
+    decision_type = normalize_text(decision_type)
+    outcome = normalize_text(outcome)
 
-    sku_original = str(sku_original or "").strip()
-    sku_elegido = str(sku_elegido or "").strip()
-    explicacion_cliente = str(explicacion_cliente or "").strip()
+    original_sku = str(original_sku or "").strip()
+    chosen_sku = str(chosen_sku or "").strip()
+    customer_explanation = str(customer_explanation or "").strip()
 
-    candidatos_evaluados = [
+    evaluated_candidates = [
         str(sku).strip()
-        for sku in (candidatos_evaluados or [])
+        for sku in (evaluated_candidates or [])
         if str(sku).strip()
     ]
 
-    criterios = [
+    criteria = [
         str(criterion).strip()
-        for criterion in (criterios or [])
+        for criterion in (criteria or [])
         if str(criterion).strip()
     ]
 
-    reglas_aplicadas = [
+    applied_rules = [
         str(rule).strip()
-        for rule in (reglas_aplicadas or [])
+        for rule in (applied_rules or [])
         if str(rule).strip()
     ]
 
@@ -540,7 +540,7 @@ def record_decision(
     conversation = next(
         (
             c for c in conversaciones
-            if str(c.get("conversacion_id")) == conversacion_id
+            if str(c.get("conversacion_id")) == conversation_id
         ),
         None,
     )
@@ -551,34 +551,34 @@ def record_decision(
             "mensaje": "La conversación no existe.",
         }
 
-    if str(conversation.get("cliente_id")) != cliente_id:
+    if str(conversation.get("cliente_id")) != customer_id:
         return {
             "ok": False,
             "mensaje": "La conversación no corresponde al cliente indicado.",
         }
 
-    if not _customer_is_valid(cliente_id):
+    if not _customer_is_valid(customer_id):
         return {
             "ok": False,
             "mensaje": "Cliente inexistente o inválido.",
         }
 
     # Validate decision type.
-    if tipo_decision not in TIPOS_DECISION:
+    if decision_type not in TIPOS_DECISION:
         return {
             "ok": False,
-            "mensaje": f"Tipo de decisión inválido: {tipo_decision}.",
+            "mensaje": f"Tipo de decisión inválido: {decision_type}.",
         }
 
     # Validate result.
-    if resultado not in RESULTADOS_DECISION:
+    if outcome not in RESULTADOS_DECISION:
         return {
             "ok": False,
-            "mensaje": f"Resultado inválido: {resultado}.",
+            "mensaje": f"Resultado inválido: {outcome}.",
         }
 
     # Validate rule identifiers.
-    unknown_rules = set(reglas_aplicadas) - REGLAS_VALIDAS
+    unknown_rules = set(applied_rules) - REGLAS_VALIDAS
 
     if unknown_rules:
         return {
@@ -589,14 +589,14 @@ def record_decision(
             ),
         }
 
-    if not reglas_aplicadas:
+    if not applied_rules:
         return {
             "ok": False,
             "mensaje": "Debe indicarse al menos una regla aplicada.",
         }
 
     # Validate that recommendation decisions have a product.
-    if resultado == "recomendado" and not sku_elegido:
+    if outcome == "recomendado" and not chosen_sku:
         return {
             "ok": False,
             "mensaje": "Una decisión recomendada debe indicar el SKU elegido.",
@@ -605,9 +605,9 @@ def record_decision(
     # The recommended product must belong to the evaluated candidates.
     # Replenishing the original product is the exception.
     if (
-        resultado == "recomendado"
-        and tipo_decision in {"sustituto", "complemento"}
-        and sku_elegido not in candidatos_evaluados
+        outcome == "recomendado"
+        and decision_type in {"sustituto", "complemento"}
+        and chosen_sku not in evaluated_candidates
     ):
         return {
             "ok": False,
@@ -618,9 +618,9 @@ def record_decision(
 
     # Verify that the registered SKUs exist in the catalog.
     skus_to_validate = (
-        candidatos_evaluados
-        + ([sku_original] if sku_original else [])
-        + ([sku_elegido] if sku_elegido else [])
+        evaluated_candidates
+        + ([original_sku] if original_sku else [])
+        + ([chosen_sku] if chosen_sku else [])
     )
 
     for sku in set(skus_to_validate):
@@ -634,17 +634,17 @@ def record_decision(
 
     decision = {
         "decision_id": str(uuid4()),
-        "conversacion_id": conversacion_id,
-        "cliente_id": cliente_id,
+        "conversacion_id": conversation_id,
+        "cliente_id": customer_id,
         "fecha_hora": datetime.now().astimezone().isoformat(),
-        "tipo_decision": tipo_decision,
-        "resultado": resultado,
-        "sku_original": sku_original or None,
-        "candidatos_evaluados": candidatos_evaluados,
-        "sku_elegido": sku_elegido or None,
-        "criterios": criterios,
-        "reglas_aplicadas": reglas_aplicadas,
-        "explicacion_cliente": explicacion_cliente,
+        "tipo_decision": decision_type,
+        "resultado": outcome,
+        "sku_original": original_sku or None,
+        "candidatos_evaluados": evaluated_candidates,
+        "sku_elegido": chosen_sku or None,
+        "criterios": criteria,
+        "reglas_aplicadas": applied_rules,
+        "explicacion_cliente": customer_explanation,
     }
 
     with _LOCK:
@@ -667,22 +667,22 @@ def record_decision(
 
 
 @mcp.tool()
-def view_cart(cliente_id: str) -> dict:
+def view_cart(customer_id: str) -> dict:
     """Looks up the customer's persistent cart."""
-    if not _customer_is_valid(cliente_id):
+    if not _customer_is_valid(customer_id):
         return {"ok": False, "mensaje": "Cliente no encontrado."}
     with _LOCK:
         carts = _read_json(CART_FILE, {})
-        return {"ok": True, "cliente_id": cliente_id, "items": carts.get(cliente_id, [])}
+        return {"ok": True, "cliente_id": customer_id, "items": carts.get(customer_id, [])}
 
 
 @mcp.tool()
-def get_pending_proposals(cliente_id: str, conversacion_id: str) -> dict:
+def get_pending_proposals(customer_id: str, conversation_id: str) -> dict:
     """Returns pending proposals associated with a customer and conversation."""
-    if not _customer_is_valid(cliente_id):
+    if not _customer_is_valid(customer_id):
         return {"ok": False, "mensaje": "Cliente no encontrado.", "propuestas": []}
-    conversacion_id = str(conversacion_id).strip()
-    if not _conversation_belongs_to_customer(conversacion_id, cliente_id):
+    conversation_id = str(conversation_id).strip()
+    if not _conversation_belongs_to_customer(conversation_id, customer_id):
         return {"ok": False, "mensaje": "La conversación no corresponde al cliente.", "propuestas": []}
 
     with _LOCK:
@@ -690,8 +690,8 @@ def get_pending_proposals(cliente_id: str, conversacion_id: str) -> dict:
         result = []
         for proposal_id, proposal in proposals.items():
             if (
-                proposal.get("cliente_id") == cliente_id
-                and str(proposal.get("conversacion_id") or "").strip() == conversacion_id
+                proposal.get("cliente_id") == customer_id
+                and str(proposal.get("conversacion_id") or "").strip() == conversation_id
                 and proposal.get("estado") == "pendiente"
             ):
                 result.append({
@@ -704,27 +704,27 @@ def get_pending_proposals(cliente_id: str, conversacion_id: str) -> dict:
 
     return {
         "ok": True,
-        "cliente_id": cliente_id,
-        "conversacion_id": conversacion_id,
+        "cliente_id": customer_id,
+        "conversacion_id": conversation_id,
         "propuestas": result,
     }
 
 
 @mcp.tool()
-def propose_cart_item(cliente_id: str, sku: str, cantidad: int = 1, reposicion_solicitada: bool = False, conversacion_id: str = '') -> dict:
+def propose_cart_item(customer_id: str, sku: str, quantity: int = 1, replenishment_requested: bool = False, conversation_id: str = '') -> dict:
     """Prepares a proposal to add a product; does not modify the cart until explicit confirmation."""
-    if not _customer_is_valid(cliente_id):
+    if not _customer_is_valid(customer_id):
         return {"ok": False, "mensaje": "Cliente no encontrado."}
-    if not _conversation_belongs_to_customer(conversacion_id, cliente_id):
+    if not _conversation_belongs_to_customer(conversation_id, customer_id):
         return {"ok": False, "mensaje": "La conversación no corresponde al cliente; no se creó la propuesta."}
    
     ###############
-    product, _, error = _validate_purchasable_product(sku, cantidad)
+    product, _, error = _validate_purchasable_product(sku, quantity)
     if error:
         return {"ok": False, "mensaje": error}
 
     # Deterministic block of brands rejected by the customer.
-    if _brand_rejected_by_customer(cliente_id, product):
+    if _brand_rejected_by_customer(customer_id, product):
         brand = product.get("marca", "esa marca")
         return {
             "ok": False,
@@ -735,14 +735,14 @@ def propose_cart_item(cliente_id: str, sku: str, cantidad: int = 1, reposicion_s
             ),
         }
     ################
-    if _is_infant_formula_product(product) and reposicion_solicitada is not True:
+    if _is_infant_formula_product(product) and replenishment_requested is not True:
         return {"ok": False, "mensaje": "La fórmula infantil solo puede reponerse si el cliente la solicitó explícitamente; no se ofrece como complemento ni sustituto."}
     
     
     with _LOCK:
         # Avoid proposing again a SKU that is already in the cart.
         carts = _read_json(CART_FILE, {})
-        cart_items = carts.get(cliente_id, [])
+        cart_items = carts.get(customer_id, [])
 
         existing = next(
             (item for item in cart_items if str(item.get("sku")) == str(sku)),
@@ -764,10 +764,10 @@ def propose_cart_item(cliente_id: str, sku: str, cantidad: int = 1, reposicion_s
         # customer, SKU and conversation. Proposals from other conversations
         # must neither block nor contaminate the current flow.
         proposals = _read_json(PENDING_FILE, {})
-        current_conversation = str(conversacion_id or "").strip()
+        current_conversation = str(conversation_id or "").strip()
         matches = [
             (pid, p) for pid, p in proposals.items()
-            if str(p.get("cliente_id") or "").strip() == cliente_id
+            if str(p.get("cliente_id") or "").strip() == customer_id
             and str(p.get("conversacion_id") or "").strip() == current_conversation
             and str(p.get("sku") or "").strip() == str(sku).strip()
             and p.get("estado") == "pendiente"
@@ -804,7 +804,7 @@ def propose_cart_item(cliente_id: str, sku: str, cantidad: int = 1, reposicion_s
                 "conversacion_id": current_conversation,
                 "sku": sku,
                 "producto": name,
-                "cantidad": int(pending.get("cantidad", cantidad)),
+                "cantidad": int(pending.get("cantidad", quantity)),
                 "precio": price,
                 "estado": "pendiente_confirmacion",
                 "mensaje": "Se recuperó la propuesta pendiente existente. El carrito aún no fue modificado.",
@@ -812,10 +812,10 @@ def propose_cart_item(cliente_id: str, sku: str, cantidad: int = 1, reposicion_s
 
         proposal_id = str(uuid4())
         proposals[proposal_id] = {
-            "cliente_id": cliente_id,
-            "conversacion_id": str(conversacion_id or "").strip(),
+            "cliente_id": customer_id,
+            "conversacion_id": str(conversation_id or "").strip(),
             "sku": sku,
-            "cantidad": cantidad,
+            "cantidad": quantity,
             "estado": "pendiente",
         }
         _save_json(PENDING_FILE, proposals)
@@ -826,10 +826,10 @@ def propose_cart_item(cliente_id: str, sku: str, cantidad: int = 1, reposicion_s
     return {
         "ok": True,
         "propuesta_id": proposal_id,
-        "conversacion_id": str(conversacion_id).strip(),
+        "conversacion_id": str(conversation_id).strip(),
         "sku": sku,
         "producto": name,
-        "cantidad": cantidad,
+        "cantidad": quantity,
         "precio": price,
         "estado": "pendiente_confirmacion",
         "mensaje": "Propuesta creada. El carrito aún no fue modificado.",
@@ -837,22 +837,22 @@ def propose_cart_item(cliente_id: str, sku: str, cantidad: int = 1, reposicion_s
 
 
 @mcp.tool()
-def confirm_cart_proposal(propuesta_id: str, confirmacion_explicita: bool = False, conversacion_id: str = '') -> dict:
+def confirm_cart_proposal(proposal_id: str, explicit_confirmation: bool = False, conversation_id: str = '') -> dict:
     """Confirms a pending proposal. The agent may only pass true after validating the customer's literal message."""
-    if confirmacion_explicita is not True:
+    if explicit_confirmation is not True:
         return {"ok": False, "mensaje": "Falta confirmación explícita del cliente; el carrito no fue modificado."}
     with _LOCK:
         proposals = _read_json(PENDING_FILE, {})
-        proposal = proposals.get(propuesta_id)
+        proposal = proposals.get(proposal_id)
         if not proposal or proposal.get("estado") != "pendiente":
             return {"ok": False, "mensaje": "La propuesta no existe o ya fue procesada."}
         if (
-            not conversacion_id
-            or str(proposal.get("conversacion_id") or "").strip() != str(conversacion_id).strip()
+            not conversation_id
+            or str(proposal.get("conversacion_id") or "").strip() != str(conversation_id).strip()
         ):
             return {"ok": False, "mensaje": "La propuesta no pertenece a esta conversación. El carrito no fue modificado."}
         customer_id, sku, quantity = proposal["cliente_id"], proposal["sku"], int(proposal["cantidad"])
-        if not _conversation_belongs_to_customer(conversacion_id, customer_id):
+        if not _conversation_belongs_to_customer(conversation_id, customer_id):
             return {"ok": False, "mensaje": "La conversación no corresponde al cliente. El carrito no fue modificado."}
         
         ##############
@@ -893,39 +893,39 @@ def confirm_cart_proposal(propuesta_id: str, confirmacion_explicita: bool = Fals
 
 
 @mcp.tool()
-def propose_cart_removal(cliente_id: str, sku: str, conversacion_id: str = '') -> dict:
+def propose_cart_removal(customer_id: str, sku: str, conversation_id: str = '') -> dict:
     """Creates a proposal to remove a product; requires later confirmation."""
-    if not _customer_is_valid(cliente_id):
+    if not _customer_is_valid(customer_id):
         return {"ok": False, "mensaje": "Cliente no encontrado."}
-    if not _conversation_belongs_to_customer(conversacion_id, cliente_id):
+    if not _conversation_belongs_to_customer(conversation_id, customer_id):
         return {"ok": False, "mensaje": "La conversación no corresponde al cliente; no se creó la propuesta."}
     with _LOCK:
         carts = _read_json(CART_FILE, {})
-        if not any(item["sku"] == sku for item in carts.get(cliente_id, [])):
+        if not any(item["sku"] == sku for item in carts.get(customer_id, [])):
             return {"ok": False, "mensaje": "Ese SKU no está en el carrito."}
         proposals = _read_json(PENDING_FILE, {})
         pid = str(uuid4())
-        proposals[pid] = {"cliente_id": cliente_id, "conversacion_id": str(conversacion_id or "").strip(), "sku": sku, "cantidad": 0, "accion": "quitar", "estado": "pendiente"}
+        proposals[pid] = {"cliente_id": customer_id, "conversacion_id": str(conversation_id or "").strip(), "sku": sku, "cantidad": 0, "accion": "quitar", "estado": "pendiente"}
         _save_json(PENDING_FILE, proposals)
     return {"ok": True, "propuesta_id": pid, "sku": sku, "accion": "quitar", "estado": "pendiente_confirmacion", "mensaje": "Propuesta de quitar creada; carrito sin cambios."}
 
 
 @mcp.tool()
-def confirm_cart_removal(propuesta_id: str, confirmacion_explicita: bool = False, conversacion_id: str = '') -> dict:
+def confirm_cart_removal(proposal_id: str, explicit_confirmation: bool = False, conversation_id: str = '') -> dict:
     """Confirms removing an item from the cart after explicit confirmation."""
-    if confirmacion_explicita is not True:
+    if explicit_confirmation is not True:
         return {"ok": False, "mensaje": "Falta confirmación explícita; el carrito no fue modificado."}
     with _LOCK:
         proposals = _read_json(PENDING_FILE, {})
-        p = proposals.get(propuesta_id)
+        p = proposals.get(proposal_id)
         if not p or p.get("estado") != "pendiente" or p.get("accion") != "quitar":
             return {"ok": False, "mensaje": "La propuesta no existe o ya fue procesada."}
         if (
-            not conversacion_id
-            or str(p.get("conversacion_id") or "").strip() != str(conversacion_id).strip()
+            not conversation_id
+            or str(p.get("conversacion_id") or "").strip() != str(conversation_id).strip()
         ):
             return {"ok": False, "mensaje": "La propuesta no pertenece a esta conversación. El carrito no fue modificado."}
-        if not _conversation_belongs_to_customer(conversacion_id, p["cliente_id"]):
+        if not _conversation_belongs_to_customer(conversation_id, p["cliente_id"]):
             return {"ok": False, "mensaje": "La conversación no corresponde al cliente. El carrito no fue modificado."}
         carts = _read_json(CART_FILE, {})
         items = carts.get(p["cliente_id"], [])
@@ -940,17 +940,17 @@ def confirm_cart_removal(propuesta_id: str, confirmacion_explicita: bool = False
 
 
 @mcp.tool()
-def get_customer_memory(cliente_id: str) -> dict:
+def get_customer_memory(customer_id: str) -> dict:
     """Looks up the customer's saved preferences, restrictions, and contact status."""
-    if not _customer_is_valid(cliente_id):
+    if not _customer_is_valid(customer_id):
         return {"ok": False, "mensaje": "Cliente no encontrado."}
     with _LOCK:
         memory = _read_json(MEMORY_FILE, {})
-        return {"ok": True, "cliente_id": cliente_id, "memoria": memory.get(cliente_id, {"preferencias": [], "restricciones": [], "no_contactar": False})}
+        return {"ok": True, "cliente_id": customer_id, "memoria": memory.get(customer_id, {"preferencias": [], "restricciones": [], "no_contactar": False})}
 
 
 @mcp.tool()
-def save_customer_preference(cliente_id: str, tipo: str, valor: str) -> dict:
+def save_customer_preference(customer_id: str, preference_type: str, preference_value: str) -> dict:
 
     """
     Saves information the customer explicitly expressed in their persistent memory.
@@ -963,32 +963,32 @@ def save_customer_preference(cliente_id: str, tipo: str, valor: str) -> dict:
       any further contacts from the pharmacy.
 
     Parameters:
-    - cliente_id: identifier of the customer.
-    - tipo: preferencia, restriccion or no_contactar.
-    - valor: description of the expressed preference or restriction.
+    - customer_id: identifier of the customer.
+    - preference_type: preferencia, restriccion or no_contactar.
+    - preference_value: description of the expressed preference or restriction.
       For no_contactar, an empty string may be sent.
     """
 
 
-    if not _customer_is_valid(cliente_id):
+    if not _customer_is_valid(customer_id):
         return {"ok": False, "mensaje": "Cliente no encontrado."}
-    tipo = normalize_text(tipo)
-    if tipo not in {"preferencia", "restriccion", "no_contactar"}:
+    preference_type = normalize_text(preference_type)
+    if preference_type not in {"preferencia", "restriccion", "no_contactar"}:
         return {"ok": False, "mensaje": "Tipo inválido. Usá preferencia, restriccion o no_contactar."}
-    clean_value = str(valor).strip()
-    if tipo != "no_contactar" and not clean_value:
+    clean_value = str(preference_value).strip()
+    if preference_type != "no_contactar" and not clean_value:
         return {"ok": False, "mensaje": "La preferencia no puede estar vacía."}
     with _LOCK:
         memory = _read_json(MEMORY_FILE, {})
-        record = memory.setdefault(cliente_id, {"preferencias": [], "restricciones": [], "no_contactar": False})
-        if tipo == "no_contactar":
+        record = memory.setdefault(customer_id, {"preferencias": [], "restricciones": [], "no_contactar": False})
+        if preference_type == "no_contactar":
             record["no_contactar"] = True
         else:
-            field = "preferencias" if tipo == "preferencia" else "restricciones"
+            field = "preferencias" if preference_type == "preferencia" else "restricciones"
             if clean_value not in record[field]:
                 record[field].append(clean_value)
         _save_json(MEMORY_FILE, memory)
-    return {"ok": True, "cliente_id": cliente_id, "memoria": record, "mensaje": "Memoria guardada."}
+    return {"ok": True, "cliente_id": customer_id, "memoria": record, "mensaje": "Memoria guardada."}
 
 
 if __name__ == "__main__":

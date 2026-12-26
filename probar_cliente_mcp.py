@@ -24,7 +24,7 @@ async def main():
         # 2. Call a server tool. Testing get_customer.
         customer_result = await client.call_tool(
             "get_customer",
-            {"cliente_id": "C9001"},
+            {"customer_id": "C9001"},
         )
 
         print("\nResultado de get_customer:")
@@ -33,7 +33,7 @@ async def main():
         # 3. Testing find_complement_candidates.
         complements_result = await client.call_tool(
             "find_complement_candidates",
-            {"cliente_id": "C9001","sku_original": "S1001"},
+            {"customer_id": "C9001","original_sku": "S1001"},
         )
 
         print("\nResultado de find_complement_candidates:")
@@ -42,7 +42,7 @@ async def main():
         # 4. Testing find_substitute_candidates.
         substitutes_result = await client.call_tool(
             "find_substitute_candidates",
-            {"sku_original": "S1001"},
+            {"original_sku": "S1001"},
         )
 
         print("\nResultado de find_substitute_candidates:")

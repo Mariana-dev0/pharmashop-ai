@@ -29,20 +29,20 @@ def test_propuesta_no_modifica_carrito(entorno_m2):
 
 def test_no_confirma_sin_confirmacion_explicita(entorno_m2):
     p = server.propose_cart_item("C_TEST", "S_OK", 1)
-    r = server.confirm_cart_proposal(p["propuesta_id"], confirmacion_explicita=False)
+    r = server.confirm_cart_proposal(p["propuesta_id"], explicit_confirmation=False)
     assert not r["ok"]
     assert server.view_cart("C_TEST")["items"] == []
 
 def test_confirmacion_agrega_y_persiste_carrito(entorno_m2):
     p = server.propose_cart_item("C_TEST", "S_OK", 2)
-    r = server.confirm_cart_proposal(p["propuesta_id"], confirmacion_explicita=True)
+    r = server.confirm_cart_proposal(p["propuesta_id"], explicit_confirmation=True)
     assert r["ok"]
     assert server.view_cart("C_TEST")["items"] == [{"sku":"S_OK","cantidad":2}]
 
 def test_confirmar_propuesta_solo_una_vez(entorno_m2):
     p = server.propose_cart_item("C_TEST", "S_OK", 1)
-    server.confirm_cart_proposal(p["propuesta_id"], confirmacion_explicita=True)
-    r = server.confirm_cart_proposal(p["propuesta_id"], confirmacion_explicita=True)
+    server.confirm_cart_proposal(p["propuesta_id"], explicit_confirmation=True)
+    r = server.confirm_cart_proposal(p["propuesta_id"], explicit_confirmation=True)
     assert not r["ok"]
     assert server.view_cart("C_TEST")["items"] == [{"sku":"S_OK","cantidad":1}]
 
@@ -51,8 +51,8 @@ def test_producto_con_receta_bloqueado(entorno_m2):
     assert not r["ok"] and "receta" in r["mensaje"].lower()
 
 def test_formula_infantil_solo_si_reposicion_solicitada(entorno_m2):
-    no = server.propose_cart_item("C_TEST", "S_FORMULA", 1, reposicion_solicitada=False)
-    si = server.propose_cart_item("C_TEST", "S_FORMULA", 1, reposicion_solicitada=True)
+    no = server.propose_cart_item("C_TEST", "S_FORMULA", 1, replenishment_requested=False)
+    si = server.propose_cart_item("C_TEST", "S_FORMULA", 1, replenishment_requested=True)
     assert not no["ok"] and si["ok"]
 
 def test_stock_insuficiente_bloquea_propuesta(entorno_m2):
@@ -83,12 +83,12 @@ def test_restriccion_y_no_contactar_persisten(entorno_m2):
 
 def test_quitar_producto_requiere_confirmacion(entorno_m2):
     p = server.propose_cart_item("C_TEST", "S_OK", 1)
-    server.confirm_cart_proposal(p["propuesta_id"], confirmacion_explicita=True)
+    server.confirm_cart_proposal(p["propuesta_id"], explicit_confirmation=True)
     q = server.propose_cart_removal("C_TEST", "S_OK")
     assert q["ok"] and len(server.view_cart("C_TEST")["items"]) == 1
-    r = server.confirm_cart_removal(q["propuesta_id"], confirmacion_explicita=False)
+    r = server.confirm_cart_removal(q["propuesta_id"], explicit_confirmation=False)
     assert not r["ok"] and len(server.view_cart("C_TEST")["items"]) == 1
-    r = server.confirm_cart_removal(q["propuesta_id"], confirmacion_explicita=True)
+    r = server.confirm_cart_removal(q["propuesta_id"], explicit_confirmation=True)
     assert r["ok"] and server.view_cart("C_TEST")["items"] == []
 
 def test_no_proponer_sku_que_ya_esta_en_carrito(entorno_m2):

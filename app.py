@@ -105,7 +105,7 @@ def run_turn(message: str | None, conversation_id: str) -> tuple[str, str]:
 async def look_up_cart_async(customer_id: str) -> str:
     params = agente.create_server_params()
     async with Client(params) as mcp_client:
-        result = await mcp_client.call_tool("view_cart", {"cliente_id": customer_id})
+        result = await mcp_client.call_tool("view_cart", {"customer_id": customer_id})
         return agente.mcp_result_to_text(result)
 
 

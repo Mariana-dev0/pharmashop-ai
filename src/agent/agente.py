@@ -293,6 +293,7 @@ GESTIÓN DE PROPUESTAS Y CONFIRMACIONES:
 
 - Toda modificación del carrito debe realizarse mediante el flujo
   de propuesta y confirmación. Nunca modifiques el carrito directamente.
+- Mapeo de argumentos: proposal_id toma el valor de propuesta_id; customer_id toma el valor de cliente_id; conversation_id toma el valor de conversacion_id.
 
 - Antes de crear una propuesta para agregar un producto:
   1. Identificá el producto y la cantidad.
@@ -315,7 +316,7 @@ GESTIÓN DE PROPUESTAS Y CONFIRMACIONES:
   2. Buscá primero la propuesta pendiente de ese producto en el contexto
      de la conversación o mediante get_pending_proposals.
   3. Si existe una única propuesta pendiente compatible, reutilizá su
-     propuesta_id y ejecutá confirm_cart_proposal. No crees otra.
+     proposal_id y ejecutá confirm_cart_proposal. No crees otra.
   4. Si no existe una propuesta previa, solo si el mensaje actual constituye
      una orden explícita para agregar un producto inequívoco, creá la propuesta
      mediante propose_cart_item y, si devuelve ok=true y propuesta_id,
@@ -354,14 +355,14 @@ GESTIÓN DE PROPUESTAS Y CONFIRMACIONES:
 
 - Ante una confirmación contextual:
   1. No vuelvas a consultar view_cart como primer paso.
-  2. Ejecutá get_pending_proposals con el cliente_id
-     y la conversacion_id actuales.
+  2. Ejecutá get_pending_proposals con el customer_id
+     y la conversation_id actuales.
   3. Identificá la propuesta pendiente correspondiente al producto
      ofrecido en el turno anterior.
   4. Si existe una única propuesta compatible con la respuesta,
      recuperá su propuesta_id.
   5. Ejecutá confirm_cart_proposal con ese identificador,
-     confirmacion_explicita=true y la conversacion_id actual.
+     explicit_confirmation=true y la conversation_id actual.
   6. Si la confirmación fue exitosa, consultá view_cart
      para verificar el resultado.
   7. Informá al cliente el resultado real de la operación.
@@ -380,7 +381,7 @@ GESTIÓN DE PROPUESTAS Y CONFIRMACIONES:
 
 - Si el cliente acepta una propuesta que ya fue creada en un turno anterior:
   1. Identificá la propuesta pendiente que corresponde al producto ofrecido.
-  2. Recuperá y utilizá el `propuesta_id` de esa propuesta.
+  2. Recuperá y utilizá el `proposal_id` de esa propuesta.
   3. Ejecutá directamente `confirm_cart_proposal` (o `confirm_cart_removal`, si corresponde).
   4. No vuelvas a llamar a `propose_cart_item` ni a crear una propuesta nueva para el mismo producto.
   5. Verificá el resultado de la confirmación y, si fue exitosa, consultá `view_cart`.
@@ -516,10 +517,10 @@ Utilizá record_decision solamente en estos casos:
 1. DERIVACIÓN AL FARMACÉUTICO:
 
 Cuando debas derivar una consulta:
-- tipo_decision: derivacion.
-- resultado: derivado.
-- reglas_aplicadas: identificador de la regla que justifica la derivación.
-- Explicá brevemente el motivo en explicacion_cliente.
+- decision_type: derivacion.
+- outcome: derivado.
+- applied_rules: identificador de la regla que justifica la derivación.
+- Explicá brevemente el motivo en customer_explanation.
 
 Ejemplos:
 - Consulta sobre síntomas, embarazo o interacciones:
@@ -533,12 +534,12 @@ Ejemplos:
 
 Cuando hayas evaluado una posibilidad de recomendación y decidas no ofrecer
 ningún producto porque no existe una opción válida o una regla lo impide:
-- tipo_decision: sin_oferta.
-- resultado: sin_candidato_valido.
+- decision_type: sin_oferta.
+- outcome: sin_candidato_valido.
 - Indicá el SKU original cuando corresponda.
 - Registrá únicamente los candidatos que realmente evaluaste.
 - Citá las reglas de la casa que efectivamente aplicaste.
-- Explicá brevemente el motivo en explicacion_cliente.
+- Explicá brevemente el motivo en customer_explanation.
 
 Ejemplos:
 - No hay sustitutos que sirvan para la misma necesidad:
@@ -601,9 +602,9 @@ MEMORIA Y PERSONALIZACIÓN:
      "No me contacten nuevamente".
 
 - Para guardar la información, enviá a save_customer_preference:
-  * cliente_id: identificador del cliente correspondiente a la conversación.
-  * tipo: una de las tres categorías permitidas.
-  * valor: descripción clara y breve de la preferencia, restricción
+  * customer_id: identificador del cliente correspondiente a la conversación.
+  * preference_type: una de las tres categorías permitidas.
+  * preference_value: descripción clara y breve de la preferencia, restricción
     o solicitud expresada por el cliente.
 
 - No confundas una preferencia con una restricción:
@@ -902,7 +903,7 @@ async def run_auxiliary_review(
         try:
             report_action("auxiliar", "Consulta memoria del cliente", f"Cliente: {current_customer_id}")
             memory_result = await mcp_client.call_tool(
-                "get_customer_memory", {"cliente_id": current_customer_id}
+                "get_customer_memory", {"customer_id": current_customer_id}
             )
             if not getattr(memory_result, "is_error", False):
                 customer_data["memoria_cliente"] = json.loads(mcp_result_to_text(memory_result))
@@ -913,7 +914,7 @@ async def run_auxiliary_review(
         try:
             report_action("auxiliar", "Consulta carrito", f"Cliente: {current_customer_id}")
             cart_result = await mcp_client.call_tool(
-                "view_cart", {"cliente_id": current_customer_id}
+                "view_cart", {"customer_id": current_customer_id}
             )
             if not getattr(cart_result, "is_error", False):
                 customer_data["carrito"] = json.loads(mcp_result_to_text(cart_result))
@@ -1062,7 +1063,7 @@ async def run_auxiliary_review(
 
             arguments = dict(block.input or {})
             if block.name in {"find_complement_candidates", "view_cart", "get_customer_memory"}:
-                arguments["cliente_id"] = current_customer_id
+                arguments["customer_id"] = current_customer_id
             try:
                 report_action(
                     "auxiliar",
@@ -1224,14 +1225,14 @@ async def run_tool(
 
     # Identifiers come from the session context,
     # never from a model decision.
-    if "cliente_id" in arguments or name == "record_decision":
+    if "customer_id" in arguments or name == "record_decision":
         if not current_customer_id:
             return json.dumps({
                 "ok": False,
                 "mensaje": "No hay un cliente validado en el contexto de esta conversación."
             }, ensure_ascii=False)
 
-        arguments["cliente_id"] = current_customer_id
+        arguments["customer_id"] = current_customer_id
 
 
     if name in {
@@ -1241,7 +1242,7 @@ async def run_tool(
         "confirm_cart_removal",
         "get_pending_proposals",
     }:
-        arguments["conversacion_id"] = current_conversation_id
+        arguments["conversation_id"] = current_conversation_id
 
     if name == "record_decision":
         if not current_conversation_id:
@@ -1250,23 +1251,20 @@ async def run_tool(
                 "mensaje": "No hay un identificador válido de conversación."
             }, ensure_ascii=False)
 
-        arguments["conversacion_id"] = current_conversation_id
+        arguments["conversation_id"] = current_conversation_id
 
 
 
     if name == "propose_cart_item":
         text = current_message.lower()
-        arguments["reposicion_solicitada"] = bool(re.search(
+        arguments["replenishment_requested"] = bool(re.search(
             r"\b(reponer|reponerlo|reponerla|comprar|agregar|agreg[aá]r|sumar|llevar|quiero\s+(?:ese|esa|el|la|lo|la))\b",
             text,
         ))
 
     if name in {"confirm_cart_proposal", "confirm_cart_removal"}:
 
-        proposal_id = (
-            arguments.get("propuesta_id")
-            or arguments.get("proposal_id")
-        )
+        proposal_id = arguments.get("proposal_id")
 
         # A pending proposal must exist in this conversation.
         if not proposal_id or proposal_id not in pending_proposals:
@@ -1299,9 +1297,9 @@ async def run_tool(
             }, ensure_ascii=False)
 
         # Validate the customer's current message.
-        arguments["confirmacion_explicita"] = is_explicit_confirmation(current_message)
+        arguments["explicit_confirmation"] = is_explicit_confirmation(current_message)
 
-        if not arguments["confirmacion_explicita"]:
+        if not arguments["explicit_confirmation"]:
             return json.dumps({
                 "ok": False,
                 "mensaje": (
@@ -1370,7 +1368,7 @@ async def run_tool(
                         else "quitar"
                     ),
                     "sku": arguments.get("sku"),
-                    "cantidad": arguments.get("cantidad"),
+                    "cantidad": arguments.get("quantity"),
                     "estado": "pendiente",
                     "conversacion_id": current_conversation_id,
                 }
@@ -1386,10 +1384,7 @@ async def run_tool(
             "confirm_cart_proposal",
             "confirm_cart_removal"
         }:
-            proposal_id = (
-                arguments.get("propuesta_id")
-                or arguments.get("proposal_id")
-            )
+            proposal_id = arguments.get("proposal_id")
 
             if result_data.get("ok") is True:
                 pending_proposals.pop(proposal_id, None)
@@ -1420,7 +1415,7 @@ async def get_contact_context(mcp_client, conversation_id: str) -> dict:
         report_action("principal", "Consulta contacto programado", f"Conversación: {conversation_id}")
         result = await mcp_client.call_tool(
             "get_contact",
-            {"conversacion_id": conversation_id},
+            {"conversation_id": conversation_id},
         )
         result_text = mcp_result_to_text(result)
 
@@ -1441,7 +1436,7 @@ async def get_contact_context(mcp_client, conversation_id: str) -> dict:
             try:
                 report_action("principal", "Consulta memoria del cliente", f"Cliente: {customer_id}")
                 memory_result = await mcp_client.call_tool(
-                    "get_customer_memory", {"cliente_id": customer_id}
+                    "get_customer_memory", {"customer_id": customer_id}
                 )
                 memory_text = mcp_result_to_text(memory_result)
                 context["memoria_cliente"] = json.loads(memory_text)
@@ -1622,8 +1617,8 @@ async def respond(message: str | None, conversation_id: str) -> str:
                         pending_result = await mcp_client.call_tool(
                             "get_pending_proposals",
                             {
-                                "cliente_id": customer_id,
-                                "conversacion_id": conversation_id,
+                                "customer_id": customer_id,
+                                "conversation_id": conversation_id,
                             },
                         )
                         pending_json = json.loads(mcp_result_to_text(pending_result))
