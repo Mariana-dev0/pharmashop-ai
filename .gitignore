@@ -17,3 +17,7 @@ evidencia/
 
 # Runtime conversation data
 conversaciones/*.json
+
+# Files
+outline.txt
+CLAUDE.md

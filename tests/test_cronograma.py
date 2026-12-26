@@ -1,26 +1,26 @@
 import pandas as pd
 
-from src.contactos.cronograma import generar_cronograma
+from src.contactos.cronograma import generate_schedule
 
 
-def test_no_genera_contactos_si_no_hay_ciclos():
-    ciclos = pd.DataFrame()
+def test_generates_no_contacts_when_there_are_no_cycles():
+    cycles = pd.DataFrame()
 
-    clientes = pd.DataFrame()
-    catalogo = pd.DataFrame()
-    contactos = pd.DataFrame()
+    customers = pd.DataFrame()
+    catalog = pd.DataFrame()
+    contacts = pd.DataFrame()
 
-    resultado = generar_cronograma(
-        ciclos=ciclos,
-        clientes=clientes,
-        catalogo=catalogo,
-        contactos=contactos,
-        fecha_inicio="2026-10-05",
-        fecha_fin="2026-10-16",
+    result = generate_schedule(
+        cycles=cycles,
+        customers=customers,
+        catalog=catalog,
+        contacts=contacts,
+        start_date="2026-10-05",
+        end_date="2026-10-16",
     )
 
-    assert resultado.empty
-    assert list(resultado.columns) == [
+    assert result.empty
+    assert list(result.columns) == [
         "fecha",
         "cliente_id",
         "skus",
@@ -28,8 +28,8 @@ def test_no_genera_contactos_si_no_hay_ciclos():
         "motivo",
     ]
 
-def test_excluye_clientes_que_no_dieron_consentimiento():
-    ciclos = pd.DataFrame({
+def test_excludes_customers_without_consent():
+    cycles = pd.DataFrame({
         "cliente_id": ["C001"],
         "sku": ["S001"],
         "cantidad_compras": [3],
@@ -39,31 +39,31 @@ def test_excluye_clientes_que_no_dieron_consentimiento():
         "proxima_compra_estimada": [pd.Timestamp("2026-10-10")],
     })
 
-    clientes = pd.DataFrame({
+    customers = pd.DataFrame({
         "cliente_id": ["C001"],
         "acepta_contacto": ["no"],
     })
 
-    catalogo = pd.DataFrame({
+    catalog = pd.DataFrame({
         "sku": ["S001"],
         "bajo_receta": ["no"],
     })
 
-    contactos = pd.DataFrame(columns=["cliente_id", "fecha"])
+    contacts = pd.DataFrame(columns=["cliente_id", "fecha"])
 
-    resultado = generar_cronograma(
-        ciclos=ciclos,
-        clientes=clientes,
-        catalogo=catalogo,
-        contactos=contactos,
-        fecha_inicio="2026-10-05",
-        fecha_fin="2026-10-16",
+    result = generate_schedule(
+        cycles=cycles,
+        customers=customers,
+        catalog=catalog,
+        contacts=contacts,
+        start_date="2026-10-05",
+        end_date="2026-10-16",
     )
 
-    assert resultado.empty
+    assert result.empty
 
-def test_excluye_productos_bajo_receta():
-    ciclos = pd.DataFrame({
+def test_excludes_prescription_products():
+    cycles = pd.DataFrame({
         "cliente_id": ["C001"],
         "sku": ["S001"],
         "cantidad_compras": [3],
@@ -73,31 +73,31 @@ def test_excluye_productos_bajo_receta():
         "proxima_compra_estimada": [pd.Timestamp("2026-10-10")],
     })
 
-    clientes = pd.DataFrame({
+    customers = pd.DataFrame({
         "cliente_id": ["C001"],
         "acepta_contacto": ["sí"],
     })
 
-    catalogo = pd.DataFrame({
+    catalog = pd.DataFrame({
         "sku": ["S001"],
         "bajo_receta": ["sí"],
     })
 
-    contactos = pd.DataFrame(columns=["cliente_id", "fecha"])
+    contacts = pd.DataFrame(columns=["cliente_id", "fecha"])
 
-    resultado = generar_cronograma(
-        ciclos=ciclos,
-        clientes=clientes,
-        catalogo=catalogo,
-        contactos=contactos,
-        fecha_inicio="2026-10-05",
-        fecha_fin="2026-10-16",
+    result = generate_schedule(
+        cycles=cycles,
+        customers=customers,
+        catalog=catalog,
+        contacts=contacts,
+        start_date="2026-10-05",
+        end_date="2026-10-16",
     )
 
-    assert resultado.empty
+    assert result.empty
 
-def test_programa_contacto_para_cliente_elegible():
-    ciclos = pd.DataFrame({
+def test_schedules_contact_for_eligible_customer():
+    cycles = pd.DataFrame({
         "cliente_id": ["C001"],
         "sku": ["S001"],
         "cantidad_compras": [3],
@@ -107,36 +107,36 @@ def test_programa_contacto_para_cliente_elegible():
         "proxima_compra_estimada": [pd.Timestamp("2026-10-10")],
     })
 
-    clientes = pd.DataFrame({
+    customers = pd.DataFrame({
         "cliente_id": ["C001"],
         "acepta_contacto": ["sí"],
     })
 
-    catalogo = pd.DataFrame({
+    catalog = pd.DataFrame({
         "sku": ["S001"],
         "bajo_receta": ["no"],
     })
 
-    contactos = pd.DataFrame(columns=["cliente_id", "fecha"])
+    contacts = pd.DataFrame(columns=["cliente_id", "fecha"])
 
-    resultado = generar_cronograma(
-        ciclos=ciclos,
-        clientes=clientes,
-        catalogo=catalogo,
-        contactos=contactos,
-        fecha_inicio="2026-10-05",
-        fecha_fin="2026-10-16",
+    result = generate_schedule(
+        cycles=cycles,
+        customers=customers,
+        catalog=catalog,
+        contacts=contacts,
+        start_date="2026-10-05",
+        end_date="2026-10-16",
     )
 
-    assert not resultado.empty
-    assert len(resultado) == 1
-    assert resultado.iloc[0]["cliente_id"] == "C001"
-    assert resultado.iloc[0]["skus"] == "S001"
-    assert resultado.iloc[0]["cantidad_productos"] == 1
-    assert resultado.iloc[0]["motivo"] == "reposicion"
+    assert not result.empty
+    assert len(result) == 1
+    assert result.iloc[0]["cliente_id"] == "C001"
+    assert result.iloc[0]["skus"] == "S001"
+    assert result.iloc[0]["cantidad_productos"] == 1
+    assert result.iloc[0]["motivo"] == "reposicion"
 
-def test_no_programa_contacto_antes_de_la_ventana():
-    ciclos = pd.DataFrame({
+def test_does_not_schedule_contact_before_window():
+    cycles = pd.DataFrame({
         "cliente_id": ["C001"],
         "sku": ["S001"],
         "cantidad_compras": [3],
@@ -146,31 +146,31 @@ def test_no_programa_contacto_antes_de_la_ventana():
         "proxima_compra_estimada": [pd.Timestamp("2026-10-10")],
     })
 
-    clientes = pd.DataFrame({
+    customers = pd.DataFrame({
         "cliente_id": ["C001"],
         "acepta_contacto": ["sí"],
     })
 
-    catalogo = pd.DataFrame({
+    catalog = pd.DataFrame({
         "sku": ["S001"],
         "bajo_receta": ["no"],
     })
 
-    contactos = pd.DataFrame(columns=["cliente_id", "fecha"])
+    contacts = pd.DataFrame(columns=["cliente_id", "fecha"])
 
-    resultado = generar_cronograma(
-        ciclos=ciclos,
-        clientes=clientes,
-        catalogo=catalogo,
-        contactos=contactos,
-        fecha_inicio="2026-10-05",
-        fecha_fin="2026-10-07",
+    result = generate_schedule(
+        cycles=cycles,
+        customers=customers,
+        catalog=catalog,
+        contacts=contacts,
+        start_date="2026-10-05",
+        end_date="2026-10-07",
     )
 
-    assert resultado.empty   
+    assert result.empty
 
-def test_no_programa_contacto_despues_de_la_ventana():
-    ciclos = pd.DataFrame({
+def test_does_not_schedule_contact_after_window():
+    cycles = pd.DataFrame({
         "cliente_id": ["C001"],
         "sku": ["S001"],
         "cantidad_compras": [3],
@@ -180,31 +180,31 @@ def test_no_programa_contacto_despues_de_la_ventana():
         "proxima_compra_estimada": [pd.Timestamp("2026-10-10")],
     })
 
-    clientes = pd.DataFrame({
+    customers = pd.DataFrame({
         "cliente_id": ["C001"],
         "acepta_contacto": ["sí"],
     })
 
-    catalogo = pd.DataFrame({
+    catalog = pd.DataFrame({
         "sku": ["S001"],
         "bajo_receta": ["no"],
     })
 
-    contactos = pd.DataFrame(columns=["cliente_id", "fecha"])
+    contacts = pd.DataFrame(columns=["cliente_id", "fecha"])
 
-    resultado = generar_cronograma(
-        ciclos=ciclos,
-        clientes=clientes,
-        catalogo=catalogo,
-        contactos=contactos,
-        fecha_inicio="2026-10-16",
-        fecha_fin="2026-10-16",
+    result = generate_schedule(
+        cycles=cycles,
+        customers=customers,
+        catalog=catalog,
+        contacts=contacts,
+        start_date="2026-10-16",
+        end_date="2026-10-16",
     )
 
-    assert resultado.empty
+    assert result.empty
 
-def test_no_programa_contacto_si_cliente_alcanzo_el_limite():
-    ciclos = pd.DataFrame({
+def test_does_not_schedule_contact_if_customer_reached_limit():
+    cycles = pd.DataFrame({
         "cliente_id": ["C001"],
         "sku": ["S001"],
         "cantidad_compras": [3],
@@ -214,17 +214,17 @@ def test_no_programa_contacto_si_cliente_alcanzo_el_limite():
         "proxima_compra_estimada": [pd.Timestamp("2026-10-10")],
     })
 
-    clientes = pd.DataFrame({
+    customers = pd.DataFrame({
         "cliente_id": ["C001"],
         "acepta_contacto": ["sí"],
     })
 
-    catalogo = pd.DataFrame({
+    catalog = pd.DataFrame({
         "sku": ["S001"],
         "bajo_receta": ["no"],
     })
 
-    contactos = pd.DataFrame({
+    contacts = pd.DataFrame({
         "cliente_id": ["C001", "C001", "C001"],
         "fecha": pd.to_datetime([
             "2026-09-15",
@@ -233,19 +233,19 @@ def test_no_programa_contacto_si_cliente_alcanzo_el_limite():
         ]),
     })
 
-    resultado = generar_cronograma(
-        ciclos=ciclos,
-        clientes=clientes,
-        catalogo=catalogo,
-        contactos=contactos,
-        fecha_inicio="2026-10-10",
-        fecha_fin="2026-10-10",
+    result = generate_schedule(
+        cycles=cycles,
+        customers=customers,
+        catalog=catalog,
+        contacts=contacts,
+        start_date="2026-10-10",
+        end_date="2026-10-10",
     )
 
-    assert resultado.empty
+    assert result.empty
 
-def test_permite_contacto_si_cliente_todavia_no_alcanzo_el_limite():
-    ciclos = pd.DataFrame({
+def test_allows_contact_if_customer_has_not_reached_limit():
+    cycles = pd.DataFrame({
         "cliente_id": ["C001"],
         "sku": ["S001"],
         "cantidad_compras": [3],
@@ -255,17 +255,17 @@ def test_permite_contacto_si_cliente_todavia_no_alcanzo_el_limite():
         "proxima_compra_estimada": [pd.Timestamp("2026-10-10")],
     })
 
-    clientes = pd.DataFrame({
+    customers = pd.DataFrame({
         "cliente_id": ["C001"],
         "acepta_contacto": ["sí"],
     })
 
-    catalogo = pd.DataFrame({
+    catalog = pd.DataFrame({
         "sku": ["S001"],
         "bajo_receta": ["no"],
     })
 
-    contactos = pd.DataFrame({
+    contacts = pd.DataFrame({
         "cliente_id": ["C001", "C001"],
         "fecha": pd.to_datetime([
             "2026-09-15",
@@ -273,21 +273,21 @@ def test_permite_contacto_si_cliente_todavia_no_alcanzo_el_limite():
         ]),
     })
 
-    resultado = generar_cronograma(
-        ciclos=ciclos,
-        clientes=clientes,
-        catalogo=catalogo,
-        contactos=contactos,
-        fecha_inicio="2026-10-10",
-        fecha_fin="2026-10-10",
+    result = generate_schedule(
+        cycles=cycles,
+        customers=customers,
+        catalog=catalog,
+        contacts=contacts,
+        start_date="2026-10-10",
+        end_date="2026-10-10",
     )
 
-    assert len(resultado) == 1
-    assert resultado.iloc[0]["cliente_id"] == "C001"
-    assert resultado.iloc[0]["skus"] == "S001"
+    assert len(result) == 1
+    assert result.iloc[0]["cliente_id"] == "C001"
+    assert result.iloc[0]["skus"] == "S001"
 
-def test_reintenta_al_dia_siguiente_si_cliente_alcanzo_el_limite():
-    ciclos = pd.DataFrame({
+def test_retries_next_day_if_customer_reached_limit():
+    cycles = pd.DataFrame({
         "cliente_id": ["C001"],
         "sku": ["S001"],
         "cantidad_compras": [3],
@@ -297,17 +297,17 @@ def test_reintenta_al_dia_siguiente_si_cliente_alcanzo_el_limite():
         "proxima_compra_estimada": [pd.Timestamp("2026-10-15")],
     })
 
-    clientes = pd.DataFrame({
+    customers = pd.DataFrame({
         "cliente_id": ["C001"],
         "acepta_contacto": ["sí"],
     })
 
-    catalogo = pd.DataFrame({
+    catalog = pd.DataFrame({
         "sku": ["S001"],
         "bajo_receta": ["no"],
     })
 
-    contactos = pd.DataFrame({
+    contacts = pd.DataFrame({
         "cliente_id": ["C001", "C001", "C001"],
         "fecha": pd.to_datetime([
             "2026-09-15",
@@ -316,22 +316,22 @@ def test_reintenta_al_dia_siguiente_si_cliente_alcanzo_el_limite():
         ]),
     })
 
-    resultado = generar_cronograma(
-        ciclos=ciclos,
-        clientes=clientes,
-        catalogo=catalogo,
-        contactos=contactos,
-        fecha_inicio="2026-10-10",
-        fecha_fin="2026-10-16",
+    result = generate_schedule(
+        cycles=cycles,
+        customers=customers,
+        catalog=catalog,
+        contacts=contacts,
+        start_date="2026-10-10",
+        end_date="2026-10-16",
     )
 
-    assert len(resultado) == 1
-    assert resultado.iloc[0]["fecha"] == pd.Timestamp("2026-10-16")
-    assert resultado.iloc[0]["cliente_id"] == "C001"
-    assert resultado.iloc[0]["skus"] == "S001"
+    assert len(result) == 1
+    assert result.iloc[0]["fecha"] == pd.Timestamp("2026-10-16")
+    assert result.iloc[0]["cliente_id"] == "C001"
+    assert result.iloc[0]["skus"] == "S001"
 
-def test_agrupa_productos_del_mismo_cliente_en_un_contacto():
-    ciclos = pd.DataFrame({
+def test_groups_same_customer_products_into_one_contact():
+    cycles = pd.DataFrame({
         "cliente_id": ["C001", "C001"],
         "sku": ["S001", "S002"],
         "cantidad_compras": [3, 4],
@@ -347,34 +347,34 @@ def test_agrupa_productos_del_mismo_cliente_en_un_contacto():
         ],
     })
 
-    clientes = pd.DataFrame({
+    customers = pd.DataFrame({
         "cliente_id": ["C001"],
         "acepta_contacto": ["sí"],
     })
 
-    catalogo = pd.DataFrame({
+    catalog = pd.DataFrame({
         "sku": ["S001", "S002"],
         "bajo_receta": ["no", "no"],
     })
 
-    contactos = pd.DataFrame(columns=["cliente_id", "fecha"])
+    contacts = pd.DataFrame(columns=["cliente_id", "fecha"])
 
-    resultado = generar_cronograma(
-        ciclos=ciclos,
-        clientes=clientes,
-        catalogo=catalogo,
-        contactos=contactos,
-        fecha_inicio="2026-10-10",
-        fecha_fin="2026-10-10",
+    result = generate_schedule(
+        cycles=cycles,
+        customers=customers,
+        catalog=catalog,
+        contacts=contacts,
+        start_date="2026-10-10",
+        end_date="2026-10-10",
     )
 
-    assert len(resultado) == 1
-    assert resultado.iloc[0]["cliente_id"] == "C001"
-    assert resultado.iloc[0]["skus"] == "S001;S002"
-    assert resultado.iloc[0]["cantidad_productos"] == 2
+    assert len(result) == 1
+    assert result.iloc[0]["cliente_id"] == "C001"
+    assert result.iloc[0]["skus"] == "S001;S002"
+    assert result.iloc[0]["cantidad_productos"] == 2
 
-def test_no_programa_contacto_si_ya_hubo_contacto_ese_dia():
-    ciclos = pd.DataFrame([
+def test_does_not_schedule_contact_if_already_contacted_that_day():
+    cycles = pd.DataFrame([
         {
             "cliente_id": "C001",
             "sku": "S001",
@@ -382,41 +382,41 @@ def test_no_programa_contacto_si_ya_hubo_contacto_ese_dia():
         }
     ])
 
-    clientes = pd.DataFrame([
+    customers = pd.DataFrame([
         {
             "cliente_id": "C001",
             "acepta_contacto": "sí",
         }
     ])
 
-    catalogo = pd.DataFrame([
+    catalog = pd.DataFrame([
         {
             "sku": "S001",
             "bajo_receta": "no",
         }
     ])
 
-    contactos = pd.DataFrame([
+    contacts = pd.DataFrame([
         {
             "cliente_id": "C001",
             "fecha": "2026-10-10",
         }
     ])
 
-    resultado = generar_cronograma(
-        ciclos=ciclos,
-        clientes=clientes,
-        catalogo=catalogo,
-        contactos=contactos,
-        fecha_inicio="2026-10-10",
-        fecha_fin="2026-10-10",
+    result = generate_schedule(
+        cycles=cycles,
+        customers=customers,
+        catalog=catalog,
+        contacts=contacts,
+        start_date="2026-10-10",
+        end_date="2026-10-10",
     )
 
-    assert resultado.empty
+    assert result.empty
 
 
-def test_reintenta_todos_los_productos_si_se_alcanza_el_limite():
-    ciclos = pd.DataFrame([
+def test_retries_all_products_if_limit_reached():
+    cycles = pd.DataFrame([
         {
             "cliente_id": "C001",
             "sku": "S001",
@@ -429,36 +429,36 @@ def test_reintenta_todos_los_productos_si_se_alcanza_el_limite():
         },
     ])
 
-    clientes = pd.DataFrame([
+    customers = pd.DataFrame([
         {
             "cliente_id": "C001",
             "acepta_contacto": "sí",
         }
     ])
 
-    catalogo = pd.DataFrame([
+    catalog = pd.DataFrame([
         {"sku": "S001", "bajo_receta": "no"},
         {"sku": "S002", "bajo_receta": "no"},
     ])
 
-    contactos = pd.DataFrame([
+    contacts = pd.DataFrame([
         {"cliente_id": "C001", "fecha": "2026-09-16"},
         {"cliente_id": "C001", "fecha": "2026-09-26"},
         {"cliente_id": "C001", "fecha": "2026-10-06"},
     ])
 
-    resultado = generar_cronograma(
-        ciclos=ciclos,
-        clientes=clientes,
-        catalogo=catalogo,
-        contactos=contactos,
-        fecha_inicio="2026-10-10",
-        fecha_fin="2026-10-17",
+    result = generate_schedule(
+        cycles=cycles,
+        customers=customers,
+        catalog=catalog,
+        contacts=contacts,
+        start_date="2026-10-10",
+        end_date="2026-10-17",
     )
 
-    print(resultado)
+    print(result)
 
-    assert len(resultado) == 1
-    assert resultado.iloc[0]["fecha"] == pd.Timestamp("2026-10-17")
-    assert resultado.iloc[0]["skus"] == "S001;S002"
-    assert resultado.iloc[0]["cantidad_productos"] == 2
+    assert len(result) == 1
+    assert result.iloc[0]["fecha"] == pd.Timestamp("2026-10-17")
+    assert result.iloc[0]["skus"] == "S001;S002"
+    assert result.iloc[0]["cantidad_productos"] == 2

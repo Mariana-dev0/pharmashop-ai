@@ -1,23 +1,23 @@
 import pandas as pd
 
-cronograma = pd.read_csv(
+schedule = pd.read_csv(
     "datos/output/cronograma_contactos.csv",
     parse_dates=["fecha"],
 )
 
-ciclos = pd.read_csv(
+cycles = pd.read_csv(
     "datos/output/ciclos_recompra.csv",
     parse_dates=["ultima_compra", "proxima_compra_estimada"],
 )
 
 print("\n--- RESUMEN GENERAL ---")
-print(f"Ciclos calculados: {len(ciclos)}")
-print(f"Contactos programados: {len(cronograma)}")
-print(f"Clientes únicos contactados: {cronograma['cliente_id'].nunique()}")
+print(f"Ciclos calculados: {len(cycles)}")
+print(f"Contactos programados: {len(schedule)}")
+print(f"Clientes únicos contactados: {schedule['cliente_id'].nunique()}")
 
 print("\n--- CONTACTOS POR FECHA ---")
 print(
-    cronograma.groupby("fecha")
+    schedule.groupby("fecha")
     .agg(
         contactos=("cliente_id", "size"),
         clientes_unicos=("cliente_id", "nunique"),
@@ -28,7 +28,7 @@ print(
 
 print("\n--- DISTRIBUCIÓN DE PRODUCTOS POR CONTACTO ---")
 print(
-    cronograma["cantidad_productos"]
+    schedule["cantidad_productos"]
     .value_counts()
     .sort_index()
     .to_string()
@@ -36,7 +36,7 @@ print(
 
 print("\n--- FECHAS ESTIMADAS DE RECOMPRA ---")
 print(
-    ciclos["proxima_compra_estimada"]
+    cycles["proxima_compra_estimada"]
     .between("2026-10-03", "2026-10-21")
     .value_counts()
     .to_string()
@@ -44,21 +44,21 @@ print(
 
 print("\n--- EJEMPLOS DE CICLOS QUE PUEDEN GENERAR CONTACTOS EL 05/10 ---")
 
-ciclos["inicio_ventana"] = (
-    ciclos["proxima_compra_estimada"] - pd.Timedelta(days=2)
+cycles["inicio_ventana"] = (
+    cycles["proxima_compra_estimada"] - pd.Timedelta(days=2)
 )
-ciclos["fin_ventana"] = (
-    ciclos["proxima_compra_estimada"] + pd.Timedelta(days=5)
+cycles["fin_ventana"] = (
+    cycles["proxima_compra_estimada"] + pd.Timedelta(days=5)
 )
 
-candidatos_5_octubre = ciclos[
-    (ciclos["inicio_ventana"] <= pd.Timestamp("2026-10-05"))
-    & (ciclos["fin_ventana"] >= pd.Timestamp("2026-10-05"))
+candidates_oct_5 = cycles[
+    (cycles["inicio_ventana"] <= pd.Timestamp("2026-10-05"))
+    & (cycles["fin_ventana"] >= pd.Timestamp("2026-10-05"))
 ]
 
-print(f"Productos en ventana el 05/10: {len(candidatos_5_octubre)}")
+print(f"Productos en ventana el 05/10: {len(candidates_oct_5)}")
 print(
-    candidatos_5_octubre[
+    candidates_oct_5[
         [
             "cliente_id",
             "sku",
