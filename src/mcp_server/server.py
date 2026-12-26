@@ -1,5 +1,4 @@
 import json, sys, yaml
-import re
 import unicodedata
 from pathlib import Path
 from threading import RLock

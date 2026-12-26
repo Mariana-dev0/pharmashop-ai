@@ -31,11 +31,6 @@ def _normalize_text(value: object) -> str:
     )
 
 
-def _normalize_yes_no(series: pd.Series) -> pd.Series:
-    """Returns normalized values: 'si', 'no' or an empty string."""
-    return series.map(_normalize_text)
-
-
 def _unique_catalog(catalog: pd.DataFrame) -> pd.DataFrame:
     _validate_columns(catalog, ["sku", "subcategoria"], "catalogo")
 
