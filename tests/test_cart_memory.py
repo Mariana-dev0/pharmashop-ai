@@ -1,5 +1,5 @@
 """Pruebas offline para herramientas de carrito y memoria.
-Ejecutar desde la raíz: python -m pytest -v tests/test_m2_carrito_memoria.py
+Ejecutar desde la raíz: python -m pytest -v tests/test_cart_memory.py
 """
 import json
 import pandas as pd

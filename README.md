@@ -90,8 +90,8 @@ pharmashop-ai/
 │   └── ...
 │
 ├── tests/
-│   ├── test_calculo.py
-│   └── test_cronograma.py
+│   ├── test_cycles.py
+│   └── test_schedule.py
 │
 ├── rules/
 │   ├── parameters.yaml
