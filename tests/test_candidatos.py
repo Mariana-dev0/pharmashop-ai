@@ -1,7 +1,7 @@
 import pandas as pd
 import pytest
 
-from src.contactos.candidatos import calculate_complements, find_substitutes
+from src.contacts.candidates import calculate_complements, find_substitutes
 
 
 @pytest.fixture

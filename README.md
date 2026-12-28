@@ -86,7 +86,7 @@ Cart modifications require explicit customer confirmation.
 pharmashop-ai/
 │
 ├── src/
-│   ├── contactos/
+│   ├── contacts/
 │   └── ...
 │
 ├── tests/

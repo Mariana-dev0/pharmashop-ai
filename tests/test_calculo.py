@@ -1,7 +1,7 @@
 import pandas as pd
 import pytest
 
-from src.contactos.calculo import calculate_cycles
+from src.contacts.cycles import calculate_cycles
 
 
 @pytest.fixture

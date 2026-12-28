@@ -1,4 +1,4 @@
-from src.contactos.calculo import load_parameters, load_purchases, calculate_cycles
+from src.contacts.cycles import load_parameters, load_purchases, calculate_cycles
 
 parameters = load_parameters("rules/parameters.yaml")
 

@@ -1,6 +1,6 @@
 import pandas as pd
 
-from src.contactos.cronograma import generate_schedule
+from src.contacts.schedule import generate_schedule
 
 
 def test_generates_no_contacts_when_there_are_no_cycles():
