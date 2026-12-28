@@ -2,12 +2,12 @@ from pathlib import Path
 
 import pandas as pd
 
-from src.contactos.calculo import (
+from src.contacts.cycles import (
     load_purchases,
     load_parameters,
     calculate_cycles,
 )
-from src.contactos.cronograma import generate_schedule
+from src.contacts.schedule import generate_schedule
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -15,7 +15,7 @@ DATA_DIR = BASE_DIR / "datos"
 
 # 1. Read parameters.
 parameters = load_parameters(
-    BASE_DIR / "reglas" / "parametros.yaml"
+    BASE_DIR / "rules" / "parameters.yaml"
 )
 
 # 2. Load tickets and lines and join them.

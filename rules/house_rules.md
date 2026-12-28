@@ -2,7 +2,7 @@
 
 Farmacia · Canal de reposición
 
-Este documento dice qué puede hacer el asistente de reposición y qué no. Las cuentas (ciclo, a quién contactar, complementos candidatos, búsqueda de sustitutos) están en `parametros.yaml` y las hace el código. Acá está lo que decide el asistente.
+Este documento dice qué puede hacer el asistente de reposición y qué no. Las cuentas (ciclo, a quién contactar, complementos candidatos, búsqueda de sustitutos) están en `parameters.yaml` y las hace el código. Acá está lo que decide el asistente.
 
 ## 1. El contacto
 
@@ -61,4 +61,4 @@ Si el cliente pide que no lo contacten más, se registra la baja y no se lo vuel
 
 ## 7. Descuentos (extra de retención)
 
-Si el cliente pregunta por un descuento, se le puede ofrecer un cupón de hasta el máximo de su segmento (`parametros.yaml`). No hay cupones para medicamentos ni para leches infantiles.
+Si el cliente pregunta por un descuento, se le puede ofrecer un cupón de hasta el máximo de su segmento (`parameters.yaml`). No hay cupones para medicamentos ni para leches infantiles.

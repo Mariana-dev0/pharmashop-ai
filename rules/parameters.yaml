@@ -25,7 +25,7 @@ busqueda_de_sustitutos:
   tolerancia_contenido: 0.25  # contenido dentro del ±25 % del original
   precio_maximo_sobre: 0.2   # hasta un 20 % más caro; más barato no tiene límite
   # misma subcategoría y con stock; ordenados por diferencia de precio
-  # la búsqueda NO filtra necesidad, talle ni FPS: eso lo decide el agente (reglas_de_la_casa.md)
+  # la búsqueda NO filtra necesidad, talle ni FPS: eso lo decide el agente (house_rules.md)
 
 descuento_maximo_por_segmento:    # extra de retención
   oro: 15

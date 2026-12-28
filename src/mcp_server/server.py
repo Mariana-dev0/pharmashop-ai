@@ -14,7 +14,7 @@ ROOT_DIR = Path(__file__).resolve().parents[2]
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from src.contactos.candidatos import (
+from src.contacts.candidates import (
     calculate_complements,
     find_substitutes as calcular_sustitutos,
 )
@@ -88,7 +88,7 @@ ciclos = load_csv("output/ciclos_recompra.csv")
 
 
 # Carga de parámetros
-PARAMETROS_FILE = ROOT_DIR / "reglas" / "parametros.yaml"
+PARAMETROS_FILE = ROOT_DIR / "rules" / "parameters.yaml"
 
 with PARAMETROS_FILE.open(encoding="utf-8") as archivo:
     parametros = yaml.safe_load(archivo)

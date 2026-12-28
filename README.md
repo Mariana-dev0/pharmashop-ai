@@ -86,16 +86,16 @@ Cart modifications require explicit customer confirmation.
 pharmashop-ai/
 │
 ├── src/
-│   ├── contactos/
+│   ├── contacts/
 │   └── ...
 │
 ├── tests/
-│   ├── test_calculo.py
-│   └── test_cronograma.py
+│   ├── test_cycles.py
+│   └── test_schedule.py
 │
-├── reglas/
-│   ├── parametros.yaml
-│   └── reglas_de_la_casa.md
+├── rules/
+│   ├── parameters.yaml
+│   └── house_rules.md
 │
 ├── conversaciones/
 │
