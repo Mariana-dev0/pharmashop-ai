@@ -88,7 +88,7 @@ ciclos = load_csv("output/ciclos_recompra.csv")
 
 
 # Carga de parámetros
-PARAMETROS_FILE = ROOT_DIR / "reglas" / "parametros.yaml"
+PARAMETROS_FILE = ROOT_DIR / "rules" / "parameters.yaml"
 
 with PARAMETROS_FILE.open(encoding="utf-8") as archivo:
     parametros = yaml.safe_load(archivo)

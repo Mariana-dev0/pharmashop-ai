@@ -93,9 +93,9 @@ pharmashop-ai/
 │   ├── test_calculo.py
 │   └── test_cronograma.py
 │
-├── reglas/
-│   ├── parametros.yaml
-│   └── reglas_de_la_casa.md
+├── rules/
+│   ├── parameters.yaml
+│   └── house_rules.md
 │
 ├── conversaciones/
 │

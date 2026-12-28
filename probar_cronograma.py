@@ -15,7 +15,7 @@ DATA_DIR = BASE_DIR / "datos"
 
 # 1. Read parameters.
 parameters = load_parameters(
-    BASE_DIR / "reglas" / "parametros.yaml"
+    BASE_DIR / "rules" / "parameters.yaml"
 )
 
 # 2. Load tickets and lines and join them.

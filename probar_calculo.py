@@ -1,6 +1,6 @@
 from src.contactos.calculo import load_parameters, load_purchases, calculate_cycles
 
-parameters = load_parameters("reglas/parametros.yaml")
+parameters = load_parameters("rules/parameters.yaml")
 
 purchases = load_purchases(
     "datos/muestra/tickets.csv",
